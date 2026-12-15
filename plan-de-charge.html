@@ -95,7 +95,7 @@ main{padding:20px;max-width:1800px;margin:0 auto}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:13px;color:var(--muted)}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .sw{width:11px;height:11px;border-radius:3px;flex:none;display:inline-block}
-.ln{width:18px;height:0;border-top:2px solid var(--ink);display:inline-block}.ln.d{border-top-style:dashed;border-color:var(--muted)}
+.ln{width:18px;height:0;border-top:2px solid var(--ink);display:inline-block}.ln.t{border-top-style:dotted;border-color:var(--muted)}.ln.d{border-top-style:dashed;border-color:var(--muted)}
 #tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:9px 12px;font-size:13px;min-width:170px;max-width:290px;display:none}
 #tip div{display:flex;gap:8px;align-items:center}
 #tip b{font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
@@ -126,7 +126,8 @@ tr.need th,tr.need td{background:var(--sunk);font-weight:600}
 tr.sub th:first-child{padding-left:34px}
 tr.gap td,tr.gap th{font-size:13px;color:var(--muted);height:30px}
 tr.gap th:first-child{padding-left:34px}
-tbody+tbody tr:first-child>*{border-top:6px solid var(--page)}
+tbody+tbody:not(.add) tr:first-child>*{border-top:6px solid var(--page)}
+.add .btn{padding:4px 6px;min-height:30px}
 .cell{width:100%;height:37px;border:0;background:none;text-align:right;padding:0 8px;font-variant-numeric:tabular-nums;font-weight:inherit;border-radius:0}
 .cell:hover{box-shadow:inset 0 0 0 1px var(--axis)}
 .cell:focus{outline:2px solid var(--accent);outline-offset:-2px;background:var(--surface)}
@@ -236,8 +237,8 @@ const norm=t=>(t||"").trim().toLocaleLowerCase("fr");
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 /* ───────────── Modèle ───────────── */
-const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null});
-const freshDoc=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},projects:[],people:[],assignments:[]});
+const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null,companies:null,capInt:true});
+const freshDoc=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},projects:[],companies:[],people:[],assignments:[]});
 let doc=freshDoc(), ui={tab:"chart",project:null,open:new Set()};
 
 function cleanLoad(o){const r={};if(o&&typeof o==="object")for(const k in o){const v=Number(o[k]);if(mi(k)!=null&&isFinite(v)&&v>=0)r[k]=v;}return r;}
@@ -249,12 +250,14 @@ function normalize(d){
   o.settings.unit=S.unit==="jh"?"jh":"etp";
   o.settings.days=S.days>0&&S.days<=31?+S.days:18;
   o.settings.window={follow:W.follow!==false,offset:Math.trunc(W.offset)||0,start:mi(W.start)!=null?W.start:mk(nowM()),length:Math.min(60,Math.max(1,Math.trunc(W.length)||12))};
-  const v=Object.assign(freshView(),S.view||{});for(const k of["projects","roles","people"])if(!Array.isArray(v[k]))v[k]=null;
+  const v=Object.assign(freshView(),S.view||{});for(const k of["projects","roles","people","companies"])if(!Array.isArray(v[k]))v[k]=null;
   if(!MEASURES[v.measure])v.measure="need";if(!MEASURES[v.measure].by.includes(v.by))v.by="project";
   o.settings.view=v;
   o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),color:Number.isInteger(p.color)&&p.color>=0&&p.color<8?p.color:i%8,
     roles:(Array.isArray(p.roles)?p.roles:[]).map(r=>({id:id(r.id),name:String(r.name||""),load:cleanLoad(r.load)}))}));
-  o.people=d.people.map(p=>({id:id(p.id),name:String(p.name||""),role:String(p.role||""),capacity:p.capacity>=0&&p.capacity!=null?+p.capacity:1,from:mi(p.from)!=null?p.from:null,to:mi(p.to)!=null?p.to:null,avail:cleanLoad(p.avail)}));
+  o.companies=(Array.isArray(d.companies)?d.companies:[]).map(c=>({id:id(c.id),name:String(c.name||"")}));
+  const C=new Set(o.companies.map(c=>c.id));
+  o.people=d.people.map(p=>({id:id(p.id),companyId:C.has(p.companyId)?p.companyId:null,name:String(p.name||""),role:String(p.role||""),capacity:p.capacity>=0&&p.capacity!=null?+p.capacity:1,from:mi(p.from)!=null?p.from:null,to:mi(p.to)!=null?p.to:null,avail:cleanLoad(p.avail)}));
   const R=new Set(o.projects.flatMap(p=>p.roles.map(r=>r.id))),P=new Set(o.people.map(p=>p.id));
   o.assignments=(Array.isArray(d.assignments)?d.assignments:[]).filter(a=>a&&R.has(a.roleId)&&P.has(a.personId)).map(a=>({id:id(a.id),personId:a.personId,roleId:a.roleId,load:cleanLoad(a.load)}));
   return o;
@@ -265,6 +268,9 @@ const busy=(pid,k)=>{let t=0;for(const a of doc.assignments)if(a.personId===pid)
 const inside=(p,i)=>(!p.from||i>=mi(p.from))&&(!p.to||i<=mi(p.to));
 const avail=(p,i)=>inside(p,i)?(p.avail[mk(i)]??p.capacity):0;
 const roleInfo=rid=>{for(const p of doc.projects)for(const r of p.roles)if(r.id===rid)return{p,r};};
+const company=id=>doc.companies.find(c=>c.id===id);
+const ext=p=>!!p.companyId;
+const soc=p=>p.companyId?nm(company(p.companyId)):"";
 const person=id=>doc.people.find(p=>p.id===id);
 const roleNames=()=>{const m=new Map();for(const n of[...doc.projects.flatMap(p=>p.roles.map(r=>r.name)),...doc.people.map(p=>p.role)])if(norm(n)&&!m.has(norm(n)))m.set(norm(n),n.trim());return m;};
 /* Tout est stocké en ETP ; l'unité ne change que l'affichage et la saisie. */
@@ -293,7 +299,7 @@ function doUndo(){if(!undo.length)return;const w=doc.settings;doc=JSON.parse(und
 let handle=null,lastMod=0,fileName=null,savedAt=null,conflict=false,saveErr=null,saving=false,again=false,timer;
 const canFS="showSaveFilePicker" in window;
 const TYPES=[{description:"Plan de charge",accept:{"application/json":[".json"]}}];
-const serialize=()=>JSON.stringify({format:"plan-de-charge",version:1,savedAt:new Date().toISOString(),...doc},null,1);
+const serialize=()=>JSON.stringify({format:"plan-de-charge",version:2,savedAt:new Date().toISOString(),...doc},null,1);
 function idb(mode,fn){return new Promise((ok,ko)=>{let r;try{r=indexedDB.open("plan-de-charge",1);}catch(e){return ko(e);}
   r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onerror=()=>ko(r.error);
   r.onsuccess=()=>{const q=fn(r.result.transaction("kv",mode).objectStore("kv"));q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error);};});}
@@ -338,16 +344,16 @@ async function save(){
 }
 function download(name,blob){const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
 function adopt(d,o={}){doc=d;handle=o.handle||null;fileName=o.name||null;lastMod=o.mod||0;dirty=!!o.dirty;conflict=false;saveErr=null;savedAt=null;undo=[];$("bUndo").disabled=true;ui.project=null;ui.open.clear();banner();saveDraft();render();status();}
-function parseDoc(t){let d;try{d=JSON.parse(t);}catch(e){throw new Error("format");}return normalize(d);}
+function parseDoc(t){let d;try{d=JSON.parse(t);}catch(e){throw new Error("format");}if(d&&d.version>2)throw new Error("version");return normalize(d);}
 async function loadHandle(H){const f=await H.getFile();adopt(parseDoc(await f.text()),{handle:H,name:H.name,mod:f.lastModified});remember(H);}
 async function okToLeave(){return !dirty||(handle&&!saveErr&&!conflict)||await ask("Abandonner les modifications ?","Les dernières modifications ne sont pas enregistrées dans un fichier. Elles seront perdues.","Abandonner",true);}
-const badFile=()=>toast("Ce fichier n'est pas un plan de charge lisible");
+const badFile=e=>toast(e&&e.message==="version"?"Ce fichier vient d'une version plus récente de l'outil":"Ce fichier n'est pas un plan de charge lisible");
 async function openFile(){
   if(!await okToLeave())return;
   if(canFS){try{const[H]=await showOpenFilePicker({types:TYPES});try{await H.requestPermission({mode:"readwrite"});}catch(e){}
-      try{await loadHandle(H);toast(`${H.name} ouvert`);}catch(e){badFile();}return;}
+      try{await loadHandle(H);toast(`${H.name} ouvert`);}catch(e){badFile(e);}return;}
     catch(e){if(e.name==="AbortError")return;}}
-  const i=h("input",{type:"file",accept:".json,application/json",style:"display:none",onchange:async()=>{const f=i.files[0];i.remove();if(!f)return;try{adopt(parseDoc(await f.text()),{name:f.name});remember(null);toast(`${f.name} ouvert`);}catch(e){badFile();}}});
+  const i=h("input",{type:"file",accept:".json,application/json",style:"display:none",onchange:async()=>{const f=i.files[0];i.remove();if(!f)return;try{adopt(parseDoc(await f.text()),{name:f.name});remember(null);toast(`${f.name} ouvert`);}catch(e){badFile(e);}}});
   document.body.append(i);i.click();
 }
 async function newPlan(){if(!await okToLeave())return;clearTimeout(timer);if(handle&&dirty)await writeFile();remember(null);adopt(freshDoc());}
@@ -468,7 +474,7 @@ function viewProjects(){
   const body=p.roles.map(r=>{
     const as=doc.assignments.filter(a=>a.roleId===r.id),free=doc.people.filter(q=>!as.some(a=>a.personId===q.id));
     const same=free.filter(q=>norm(q.role)===norm(r.name)),oth=free.filter(q=>norm(q.role)!==norm(r.name));
-    const opt=q=>h("option",{value:q.id},nm(q)+(q.role?` (${q.role})`:""));
+    const opt=q=>h("option",{value:q.id},nm(q)+(q.role||ext(q)?` (${[q.role,soc(q)].filter(Boolean).join(", ")})`:""));
     const add=h("select",{"aria-label":`Affecter une personne au rôle ${nm(r)}`,style:"width:100%",class:"ghost small",onchange:()=>{
         const q=person(add.value),a={id:uid(),personId:q.id,roleId:r.id,load:{}};edit(()=>doc.assignments.push(a),true);
         fillRow(`Affecter ${nm(q)} : ${nm(r)}`,a.load,{p:q,r});}},
@@ -479,7 +485,7 @@ function viewProjects(){
         btnFill(`Remplir le besoin ${nm(r)}`,()=>fillRow(`Besoin : ${nm(r)}`,r.load)),
         btnDel(`Supprimer le rôle ${nm(r)}`,()=>{edit(()=>{p.roles.splice(p.roles.indexOf(r),1);doc.assignments=doc.assignments.filter(a=>a.roleId!==r.id);},true);removed(`Rôle ${nm(r)} supprimé`);}))),
         ms.map(i=>cell(r.load,mk(i),`Besoin ${nm(r)}, ${mll(i)}`)),avgCell(k=>need(r,k))),
-      as.map(a=>{const q=person(a.personId);return h("tr",{class:"sub"},h("th",null,h("div",{class:"who"},h("span",{class:"n",title:nm(q)},nm(q)),
+      as.map(a=>{const q=person(a.personId);return h("tr",{class:"sub"},h("th",null,h("div",{class:"who"},h("span",{class:"n",title:nm(q)+(ext(q)?`, ${soc(q)}`:"")},nm(q),ext(q)&&h("span",{class:"small muted"}," "+soc(q))),
         btnFill(`Remplir l'affectation de ${nm(q)}`,()=>fillRow(`Affecter ${nm(q)} : ${nm(r)}`,a.load,{p:q,r})),
         btnDel(`Retirer ${nm(q)} de ce rôle`,()=>{edit(()=>doc.assignments.splice(doc.assignments.indexOf(a),1),true);removed(`${nm(q)} retiré du rôle ${nm(r)}`);}))),
         ms.map(i=>{const c=cell(a.load,mk(i),`${nm(q)}, ${nm(r)}, ${mll(i)}`),e=c.firstChild;
@@ -493,38 +499,51 @@ function viewProjects(){
     h("div",{class:"row",style:"margin-bottom:14px"},addForm("newRole","Nom du rôle","Ajouter un rôle",v=>{const r={id:uid(),name:v,load:{}};edit(()=>p.roles.push(r),true);setTimeout(()=>{[...document.querySelectorAll("tr.need")].map(x=>x.querySelector(".cell")).filter(Boolean).pop()?.focus();});},"roleNames"),
       h("span",{class:"small muted"},`Valeurs en ${jh()?"jours·homme":"ETP"} par mois`)),
     p.roles.length?h("div",{class:"scroll"},h("table",null,h("thead",null,h("tr",null,h("th",null,"Rôle et personnes"),thMonths(ms),totHead())),body,
-      h("tbody",null,h("tr",{class:"need"},h("th",null,"Besoin du projet"),sums(k=>p.roles.reduce((t,r)=>t+need(r,k),0))),h("tr",null,h("th",null,"Affecté au projet"),sums(k=>p.roles.reduce((t,r)=>t+asg(r.id,k),0))))))
+      h("tbody",null,h("tr",{class:"need"},h("th",null,"Besoin du projet"),sums(k=>p.roles.reduce((t,r)=>t+need(r,k),0))),h("tr",null,h("th",null,"Affecté au projet"),sums(k=>p.roles.reduce((t,r)=>t+asg(r.id,k),0))),
+        doc.assignments.some(a=>p.roles.some(r=>r.id===a.roleId)&&ext(person(a.personId)))&&h("tr",{class:"sub"},h("th",null,"dont sous-traitance"),sums(k=>doc.assignments.reduce((t,a)=>p.roles.some(r=>r.id===a.roleId)&&ext(person(a.personId))?t+(a.load[k]||0):t,0))))))
     :h("p",{class:"muted"},"Ce projet n'a pas encore de rôle. Ajouter par exemple « Développeur C++ » ou « Testeur », puis saisir le besoin mois par mois."));
   return h("div",{class:"cols"},list,det);
 }
 
 /* ───────────── Vue Personnes ───────────── */
-function addPerson(name){const p={id:uid(),name,role:"",capacity:1,from:null,to:null,avail:{}};ui.tab="people";ui.open.add(p.id);edit(()=>doc.people.push(p),true);setTimeout(()=>$("role-"+p.id)?.focus());}
+function newCompany(then){const i=h("input",{class:"in",autocomplete:"off"});
+  return dialog("Nouvelle société",h("label",{class:"f"},"Nom de la société",i),"Ajouter",()=>{const v=i.value.trim();if(!v){i.focus();return false;}const c={id:uid(),name:v};edit(()=>{doc.companies.push(c);then(c.id);},true);});}
+/* Liste Interne / sociétés, avec création à la volée */
+function companySelect(get,set,props){
+  const e=h("select",{...props,onchange:()=>{if(e.value!=="+")return set(e.value||null);e.value=get()||"";newCompany(set);}},h("option",{value:""},"Interne"),doc.companies.length?h("optgroup",{label:"Sous-traitance"},doc.companies.map(c=>h("option",{value:c.id},nm(c)))):null,h("option",{value:"+"},"Nouvelle société…"));
+  e.value=get()||"";return e;}
+function addCompany(name){edit(()=>doc.companies.push({id:uid(),name}),true);}
+function addMember(c,name,role){const p={id:uid(),companyId:c.id,name,role:"",capacity:1,from:null,to:null,avail:{}};ui.open.add(p.id);edit(()=>doc.people.push(p),true);setTimeout(()=>{const e=$((role?"role-":"name-")+p.id);e?.focus();e?.scrollIntoView({block:"nearest"});});}
+function addPerson(name){const p={id:uid(),companyId:company(ui.addTo)?ui.addTo:null,name,role:"",capacity:1,from:null,to:null,avail:{}};ui.tab="people";ui.open.add(p.id);edit(()=>doc.people.push(p),true);setTimeout(()=>$("role-"+p.id)?.focus());}
 function viewPeople(){
-  const form=h("div",{class:"addbar"},addForm("newPerson","Nom de la personne","Ajouter la personne",addPerson));
-  if(!doc.people.length)return h("div",{class:"empty"},h("h2",null,"Aucune personne"),h("p",{class:"muted"},"Chaque personne a une capacité mensuelle. Une fois affectée à des rôles, son taux d'occupation apparaît ici."),form);
+  if(!company(ui.addTo))ui.addTo=null;
+  const pf=addForm("newPerson","Nom de la personne","Ajouter la personne",addPerson);
+  pf.insertBefore(companySelect(()=>ui.addTo,v=>ui.addTo=v,{id:"addTo","aria-label":"Appartenance"}),pf.lastChild);
+  const form=h("div",{class:"addbar",style:"gap:8px 28px"},pf,addForm("newCompany","Nom de la société","Ajouter une société",addCompany));
+  if(!doc.people.length&&!doc.companies.length)return h("div",{class:"empty"},h("h2",null,"Aucune personne"),h("p",{class:"muted"},"Chaque personne a une capacité mensuelle. Une fois affectée à des rôles, son taux d'occupation apparaît ici. Les sous-traitants se rattachent à leur société."),form);
   const ms=months();
-  const occRow=p=>{const td=ms.map(()=>h("td",{class:"occ"})),t=h("td",{class:"tot"});
-    bind(()=>{let B=0,V=0;ms.forEach((i,j)=>{const b=busy(p.id,mk(i)),v=avail(p,i),e=td[j];B+=b;V+=v;e.className="occ";e.style.background="";
+  const occRow=ps=>{const td=ms.map(()=>h("td",{class:"occ"})),t=h("td",{class:"tot"});
+    bind(()=>{let B=0,V=0;ms.forEach((i,j)=>{const b=ps.reduce((t,p)=>t+busy(p.id,mk(i)),0),v=ps.reduce((t,p)=>t+avail(p,i),0),e=td[j];B+=b;V+=v;e.className="occ";e.style.background="";
         e.title=`${mll(i)} : ${fmt(b*K())} affecté pour ${fmt(v*K())} ${unit()} disponible`;
         if(v<EPS){e.textContent=b>EPS?"▲ "+fmt(b*K()):"–";e.classList.add(b>EPS?"bad":"off");if(b>EPS)e.style.background="var(--crit-wash)";return;}
         const q=b/v;e.textContent=(q>1+EPS?"▲ ":"")+Math.round(q*100)+" %";
         if(q>1+EPS){e.classList.add("bad");e.style.background="var(--crit-wash)";}else if(q>EPS)e.style.background=`color-mix(in srgb,var(--s0) ${Math.round(6+q*26)}%,var(--surface))`;});
       t.textContent=V>EPS?Math.round(B/V*100)+" %":"–";});
     return[...td,t];};
-  const body=doc.people.map(p=>{
+  const line=p=>{
     const open=ui.open.has(p.id),n=h("b",{style:"font-weight:600"}),ro=h("span",{class:"small muted"});bind(()=>{n.textContent=nm(p);ro.textContent=p.role;});
     const rows=[h("tr",null,h("th",null,h("button",{class:"btn bare","aria-expanded":String(open),style:"color:var(--ink);display:flex;gap:8px;width:100%;text-align:left;padding:4px 6px;margin-left:-6px;align-items:center;min-height:0;overflow:hidden",onclick:()=>{open?ui.open.delete(p.id):ui.open.add(p.id);render();}},
-      h("span",{class:"muted","aria-hidden":"true",style:`display:inline-block;width:12px;${open?"transform:rotate(90deg)":""}`},"›"),h("span",{style:"overflow:hidden;text-overflow:ellipsis"},n," ",ro))),occRow(p))];
+      h("span",{class:"muted","aria-hidden":"true",style:`display:inline-block;width:12px;${open?"transform:rotate(90deg)":""}`},"›"),h("span",{style:"overflow:hidden;text-overflow:ellipsis"},n," ",ro))),occRow([p]))];
     if(open){
       const capIn=h("input",{class:"in num",inputmode:"decimal",value:fmt(p.capacity*K()),onchange:()=>{const v=parseNum(capIn.value);if(v==null||Number.isNaN(v)){capIn.value=fmt(p.capacity*K());toast("Saisir un nombre positif, par exemple 0,8");return;}edit(()=>p.capacity=v/K());}});
       rows.push(h("tr",null,h("td",{class:"fic",colspan:ms.length+2},h("div",{class:"fiche"},
-        h("label",{class:"f"},"Nom",textField(()=>p.name,v=>p.name=v)),
+        h("label",{class:"f"},"Nom",textField(()=>p.name,v=>p.name=v,{id:"name-"+p.id})),
+        h("label",{class:"f"},"Appartenance",companySelect(()=>p.companyId,v=>{edit(()=>p.companyId=v,true);},{id:"soc-"+p.id})),
         h("label",{class:"f"},"Rôle principal",textField(()=>p.role,v=>p.role=v,{list:"roleNames",id:"role-"+p.id})),
         h("label",{class:"f"},`Capacité (${unit()}/mois)`,capIn),
         h("div",{class:"f"},"Arrivée",monthField(()=>mi(p.from),v=>edit(()=>p.from=v==null?null:mk(v)),true)),
         h("div",{class:"f"},"Départ",monthField(()=>mi(p.to),v=>edit(()=>p.to=v==null?null:mk(v)),true)),
-        h("button",{class:"btn bare del",onclick:()=>{edit(()=>{doc.people.splice(doc.people.indexOf(p),1);doc.assignments=doc.assignments.filter(a=>a.personId!==p.id);},true);removed(`${nm(p)} retiré du plan`);}},"Retirer la personne")))));
+        h("button",{class:"btn bare del",onclick:()=>{edit(()=>{doc.people.splice(doc.people.indexOf(p),1);doc.assignments=doc.assignments.filter(a=>a.personId!==p.id);},true);removed(`${nm(p)} retiré du plan`);}},"Retirer du plan")))));
       const at=h("td",{class:"tot"});bind(()=>at.textContent=fmt(agg(ms.map(i=>avail(p,i)))));
       rows.push(h("tr",{class:"sub"},h("th",{title:"Laisser vide pour la capacité habituelle. Saisir une autre valeur pour un congé ou une absence."},h("div",{class:"who"},h("span",{class:"n"},"Disponibilité"),btnFill(`Remplir la disponibilité de ${nm(p)}`,()=>fillRow(`Disponibilité : ${nm(p)}`,p.avail)))),
         ms.map(i=>cell(p.avail,mk(i),`Disponibilité ${nm(p)}, ${mll(i)}`,()=>fmt((inside(p,i)?p.capacity:0)*K()))),at));
@@ -540,28 +559,42 @@ function viewPeople(){
       add.disabled=!groups.length;
       rows.push(h("tr",{class:"sub"},h("th",null,add),h("td",{colspan:ms.length+1})));
     }
-    return h("tbody",null,rows);});
+    return h("tbody",null,rows);};
+  const people=f=>doc.people.filter(f);
+  const body=!doc.companies.length?doc.people.map(line):[
+    h("tbody",null,h("tr",{class:"need"},h("th",null,"Internes"),occRow(people(p=>!ext(p))))),people(p=>!ext(p)).map(line),
+    doc.companies.map(c=>{const ps=people(p=>p.companyId===c.id);return[
+      h("tbody",null,h("tr",{class:"need"},h("th",null,h("div",{class:"who"},textField(()=>c.name,v=>c.name=v,{class:"in ghost","aria-label":"Nom de la société",style:"font-weight:600;margin-left:-7px"}),
+        btnDel(`Supprimer la société ${nm(c)}`,()=>{const ids=new Set(ps.map(p=>p.id));edit(()=>{doc.companies.splice(doc.companies.indexOf(c),1);doc.people=doc.people.filter(p=>!ids.has(p.id));doc.assignments=doc.assignments.filter(a=>!ids.has(a.personId));},true);removed(`Société ${nm(c)} supprimée${ids.size?`, avec ${ids.size} intervenant${ids.size>1?"s":""}`:""}`);}))),occRow(ps))),
+      ps.map(line),
+      h("tbody",{class:"add"},h("tr",null,h("th",null,h("div",{class:"who"},h("button",{class:"btn bare small",onclick:()=>addMember(c,"")},"+ Intervenant"),h("button",{class:"btn bare small",title:"Une ligne unique pour une équipe dont les noms ne sont pas connus. Sa capacité peut dépasser 1 ETP.",onclick:()=>addMember(c,`Équipe ${nm(c)}`,true)},"+ Équipe sans noms"))),h("td",{colspan:ms.length+1})))];})];
   return h("div",null,form,h("div",{class:"panel",style:"padding-top:0"},h("div",{class:"scroll",style:"border-top:0"},h("table",null,h("thead",null,h("tr",null,h("th",null,"Taux d'occupation"),thMonths(ms),h("th",{class:"tot"},"Moyenne"))),body))));
 }
 
 /* ───────────── Vue Plan de charge ───────────── */
-const MEASURES={need:{t:"Besoin",by:["project","role","cover"]},asg:{t:"Affecté",by:["project","role","person"]},gap:{t:"Reste à pourvoir",by:["project","role"]}};
-const BY={project:"projet",role:"rôle",person:"personne",cover:"couverture"};
+const MEASURES={need:{t:"Besoin",by:["project","role","cover"]},asg:{t:"Affecté",by:["project","role","person","origin","company"]},gap:{t:"Reste à pourvoir",by:["project","role"]}};
+const BY={project:"projet",role:"rôle",person:"personne",origin:"origine",company:"société",cover:"couverture"};
 const V=()=>doc.settings.view;
 function chartData(){
   const v=V(),ms=months(),on=(f,id)=>!f||f.includes(id);
-  const pf=v.measure==="asg"?v.people:null;
+  const isA=v.measure==="asg",pf=isA&&(v.people||v.companies),pOk=q=>!isA||on(v.people,q.id)&&on(v.companies,q.companyId||"int");
   const groups=[];for(const i of ms){const key=v.bucket==="quarter"?Math.floor(i/3):i;const g=groups[groups.length-1];if(g&&g.key===key)g.ms.push(i);else groups.push({key,ms:[i]});}
   for(const g of groups){const a=g.ms[0];g.long=v.bucket==="quarter"?`T${Math.floor(a%12/3)+1} ${Math.floor(a/12)}${g.ms.length<3?` (${g.ms.length} mois sur 3)`:""}`:mll(a);g.l1=v.bucket==="quarter"?"T"+(Math.floor(a%12/3)+1):MOIS[a%12];g.year=Math.floor(a/12);}
   const val=f=>groups.map(g=>agg(g.ms.map(f)));
   const roles=doc.projects.filter(p=>on(v.projects,p.id)).flatMap(p=>p.roles.filter(r=>on(v.roles,norm(r.name))).map(r=>({p,r})));
   const rn=[...roleNames().keys()],S=new Map();
   const add=(key,label,slot,f)=>{const x=S.get(key);if(x)x.fs.push(f);else S.set(key,{key,label,slot,fs:[f]});};
-  const asgF=(rid,k)=>doc.assignments.reduce((t,a)=>a.roleId===rid&&on(pf,a.personId)?t+(a.load[k]||0):t,0);
+  const asgF=(rid,k)=>doc.assignments.reduce((t,a)=>a.roleId===rid&&pOk(person(a.personId))?t+(a.load[k]||0):t,0);
   const fn={need:r=>i=>need(r,mk(i)),asg:r=>i=>asgF(r.id,mk(i)),gap:r=>i=>Math.max(0,need(r,mk(i))-asg(r.id,mk(i)))}[v.measure];
-  if(v.by==="person")doc.people.forEach((q,j)=>{if(on(pf,q.id)){const ids=new Set(roles.map(x=>x.r.id)),as=doc.assignments.filter(a=>a.personId===q.id&&ids.has(a.roleId));if(as.length)add(q.id,nm(q),j,i=>as.reduce((t,a)=>t+(a.load[mk(i)]||0),0));}});
+  const ids0=new Set(roles.map(x=>x.r.id));
+  if(v.by==="origin"||v.by==="company"){
+    const part=(key,label,slot,f)=>{const ps=new Set(doc.people.filter(q=>pOk(q)&&f(q)).map(q=>q.id)),as=doc.assignments.filter(a=>ps.has(a.personId)&&ids0.has(a.roleId));add(key,label,slot,i=>as.reduce((t,a)=>t+(a.load[mk(i)]||0),0));};
+    part("int","Interne",0,q=>!ext(q));
+    if(v.by==="origin")part("ext","Sous-traitance",2,ext);else doc.companies.forEach((c,j)=>part(c.id,nm(c),j+1,q=>q.companyId===c.id));
+  }else if(v.by==="person")doc.people.forEach((q,j)=>{if(pOk(q)){const as=doc.assignments.filter(a=>a.personId===q.id&&ids0.has(a.roleId));if(as.length)add(q.id,nm(q),j,i=>as.reduce((t,a)=>t+(a.load[mk(i)]||0),0));}});
   else for(const{p,r}of roles){
-    if(v.by==="cover"){add("c","Couvert",0,i=>Math.min(need(r,mk(i)),asg(r.id,mk(i))));add("g","À pourvoir",1,i=>Math.max(0,need(r,mk(i))-asg(r.id,mk(i))));}
+    if(v.by==="cover"){const cov=i=>Math.min(need(r,mk(i)),asg(r.id,mk(i))),sh=i=>{const a=asg(r.id,mk(i));return a?doc.assignments.reduce((t,x)=>x.roleId===r.id&&ext(person(x.personId))?t+(x.load[mk(i)]||0):t,0)/a:0;};
+      add("c",doc.companies.length?"Couvert en interne":"Couvert",0,i=>cov(i)*(1-sh(i)));add("e","Couvert en sous-traitance",2,i=>cov(i)*sh(i));add("g","À pourvoir",1,i=>Math.max(0,need(r,mk(i))-asg(r.id,mk(i))));}
     else if(v.by==="project")add(p.id,nm(p),p.color,fn(r));
     else add(norm(r.name),nm(r),Math.max(0,rn.indexOf(norm(r.name))),fn(r));}
   let series=[...S.values()].map(x=>({...x,vals:val(i=>x.fs.reduce((t,f)=>t+f(i),0))}));
@@ -573,8 +606,10 @@ function chartData(){
   for(const x of late){let c=0;while(taken.has(c))c++;taken.add(c);x.color="--s"+c;}
   const total=groups.map((_,j)=>full.reduce((t,x)=>t+x.vals[j],0));
   const stack=v.layout==="stack",capOk=stack&&!v.projects,cmpOk=stack&&v.measure!=="gap"&&!pf;
-  const capP=doc.people.filter(q=>on(pf,q.id)&&on(v.roles,norm(q.role)));
-  return{groups,series,full,total,capOk,cmpOk,
+  const capP=doc.people.filter(q=>pOk(q)&&on(v.roles,norm(q.role)));
+  const capI=doc.people.some(ext)&&!(isA&&v.companies);
+  return{groups,series,full,total,capOk,cmpOk,hasInt:capI,
+    capInt:capOk&&v.capInt&&capI?val(i=>capP.reduce((t,q)=>ext(q)?t:t+avail(q,i),0)):null,
     cap:capOk&&v.cap&&doc.people.length?val(i=>capP.reduce((t,q)=>t+avail(q,i),0)):null,
     cmp:cmpOk&&v.cmp?val(i=>roles.reduce((t,{r})=>t+(v.measure==="need"?asg(r.id,mk(i)):need(r,mk(i))),0)):null,
     cmpName:v.measure==="need"?"Affecté":"Besoin"};
@@ -585,10 +620,10 @@ function niceStep(max){const r=max/5,p=10**Math.floor(Math.log10(r)),n=r/p;retur
 const roundTop=(x,y,w,hh,r)=>{r=Math.min(r,w/2,hh);return`M${x} ${y+hh}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+hh}Z`;};
 function drawChart(D,width,exp){
   const C=Object.fromEntries(["--surface","--ink","--muted","--line","--axis","--other",..."01234567".split("").map(i=>"--s"+i)].map(k=>[k,css(k)]));
-  const v=V(),n=D.groups.length,L=46,R=D.cap||D.cmp?92:12,T=exp?84:22,B=44,PH=exp?380:320;
+  const v=V(),n=D.groups.length,L=46,R=D.capInt?108:D.cap||D.cmp?92:12,T=exp?84:22,B=44,PH=exp?380:320;
   const minSlot=v.layout==="group"?Math.max(36,D.series.length*9+12):36;
   width=Math.max(width,L+R+n*minSlot);const H=T+PH+B,slot=(width-L-R)/n;
-  const max=Math.max(...D.total.map((t,j)=>v.layout==="stack"?t:Math.max(0,...D.series.map(x=>x.vals[j]))),...(D.cap||[0]),...(D.cmp||[0]),.5);
+  const max=Math.max(...D.total.map((t,j)=>v.layout==="stack"?t:Math.max(0,...D.series.map(x=>x.vals[j]))),...(D.cap||[0]),...(D.capInt||[0]),...(D.cmp||[0]),.5);
   const st=niceStep(max*1.04),top=Math.ceil(max*1.04/st)*st,Y=x=>T+PH-x/top*PH;
   const g=s("svg",{xmlns:SVGNS,width,height:H,viewBox:`0 0 ${width} ${H}`,"font-family":"Segoe UI, system-ui, -apple-system, sans-serif","font-size":12,role:exp?null:"group","aria-label":chartTitle()});
   const tx=(x,y,t,p)=>s("text",{x,y,fill:C["--muted"],...p},t);
@@ -611,10 +646,12 @@ function drawChart(D,width,exp){
     if(!j||gr.year!==D.groups[j-1].year)b.append(tx(cx,T+PH+33,String(gr.year),{"text-anchor":"middle"}));
     g.append(b);});
   const ends=[];
-  if(D.cap){const d=D.cap.map((c,j)=>`${j?"L":"M"}${L+slot*j} ${Y(c)}H${L+slot*(j+1)}`).join("");g.append(s("path",{d,fill:"none",stroke:C["--muted"],"stroke-width":1.5,"stroke-dasharray":"6 4","pointer-events":"none"}));ends.push(["Capacité",D.cap[n-1]]);}
+  for(const[c,name,dash]of[[D.cap,"Capacité","6 4"],[D.capInt,"Cap. interne","2 4"]])if(c){const d=c.map((x,j)=>`${j?"L":"M"}${L+slot*j} ${Y(x)}H${L+slot*(j+1)}`).join("");g.append(s("path",{d,fill:"none",stroke:C["--muted"],"stroke-width":dash[0]==="2"?2:1.5,"stroke-dasharray":dash,"pointer-events":"none"}));ends.push([name,c[n-1]]);}
   if(D.cmp){const pt=D.cmp.map((c,j)=>[L+slot*(j+.5),Y(c)]);g.append(s("path",{d:pt.map((p,j)=>(j?"L":"M")+p.join(" ")).join(""),fill:"none",stroke:C["--ink"],"stroke-width":2,"stroke-linejoin":"round","pointer-events":"none"}),...pt.map(p=>s("circle",{cx:p[0],cy:p[1],r:4,fill:C["--ink"],stroke:C["--surface"],"stroke-width":2,"pointer-events":"none"})));ends.push([D.cmpName,D.cmp[n-1]]);}
-  const ey=ends.map(e=>Y(e[1])+4);if(ey.length===2&&Math.abs(ey[0]-ey[1])<15){const m=(ey[0]+ey[1])/2,u=ey[0]<=ey[1]?-1:1;ey[0]=m+u*7.5;ey[1]=m-u*7.5;}
-  ends.forEach((e,i)=>g.append(tx(width-R+6,ey[i],`${e[0]} ${nf1.format(e[1])}`,{fill:C[e[0]==="Capacité"?"--muted":"--ink"]})));
+  ends.sort((x,y)=>y[1]-x[1]);const ey=ends.map(e=>Y(e[1])+4);
+  for(let q=0;q<40;q++)for(let i=1;i<ey.length;i++){const d=15-(ey[i]-ey[i-1]);if(d>.1){ey[i]+=d/2;ey[i-1]-=d/2;}}
+  for(let i=ey.length-1,lim=T+PH+4;i>=0;i--){ey[i]=Math.min(ey[i],lim);lim=ey[i]-15;}
+  ends.forEach((e,i)=>g.append(tx(width-R+6,ey[i],`${e[0]} ${nf1.format(e[1])}`,{fill:C[e[0].startsWith("Cap")?"--muted":"--ink"]})));
   g.append(...g.querySelectorAll(".lab"));g.querySelectorAll(".lab").forEach(e=>e.setAttribute("pointer-events","none"));
   return g;
 }
@@ -622,13 +659,13 @@ function tip(D,j,x,y){
   const t=$("tip"),row=(v,l,k)=>h("div",null,k||h("span",{class:"k"}),h("b",null,fmt(v)),h("span",{class:"muted"},l));
   t.replaceChildren(h("div",{style:"font-weight:650;margin-bottom:4px"},D.groups[j].long),
     ...[...D.series].reverse().filter(q=>q.vals[j]>EPS).map(q=>row(q.vals[j],q.label,h("span",{class:"k",style:`background:var(${q.color})`}))),h("hr"),row(D.total[j],`Total, ${unit()}`),
-    ...(D.cmp?[row(D.cmp[j],D.cmpName)]:[]),...(D.cap?[row(D.cap[j],"Capacité")]:[]));
+    ...(D.cmp?[row(D.cmp[j],D.cmpName)]:[]),...(D.cap?[row(D.cap[j],"Capacité")]:[]),...(D.capInt?[row(D.capInt[j],"Capacité interne")]:[]));
   t.style.display="block";const r=t.getBoundingClientRect();
   t.style.left=Math.max(8,x+16+r.width>innerWidth-8?x-r.width-16:x+16)+"px";t.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y-r.height/2))+"px";
 }
 const hideTip=()=>$("tip").style.display="none";
 function filterPop(name,items,key,disabled){
-  const v=V(),cur=v[key],lab=cur?`${name} : ${items.filter(i=>cur.includes(i[0])).length} sur ${items.length}`:`${name} : tous`.replace("Personnes : tous","Personnes : toutes");
+  const v=V(),cur=disabled?null:v[key],lab=cur?`${name} : ${items.filter(i=>cur.includes(i[0])).length} sur ${items.length}`:`${name} : tous`.replace("s : tous",name==="Personnes"||name==="Origines"?"s : toutes":"s : tous");
   const set=a=>{v[key]=a&&items.every(i=>a.includes(i[0]))?null:a;touchView();ui.pop=key;render();};
   if(disabled)return h("button",{class:"btn",disabled:true,title:"Filtre disponible avec la mesure « Affecté »"},lab);
   return h("details",{class:"pop",open:ui.pop===key,ontoggle:e=>{if(e.target.open)ui.pop=key;else if(ui.pop===key)ui.pop=null;}},h("summary",{class:"btn"},lab),h("div",null,
@@ -643,14 +680,16 @@ function viewChart(){
     h("p",{class:"muted"},"Ajouter un premier projet, ou rouvrir un fichier déjà enregistré. L'exemple montre à quoi ressemble un plan rempli."),
     addForm("newProject","Nom du projet","Ajouter le projet",addProject),
     h("div",{class:"row"},h("button",{class:"btn",onclick:openFile},"Ouvrir un fichier"),h("button",{class:"btn",onclick:()=>{adopt(example());toast("Exemple chargé. « Nouveau » repart d'un plan vide.");}},"Voir un exemple")));
-  const v=V(),D=chartData(),set=(k,x)=>{v[k]=x;touchView();render();};
+  const v=V(),byOk=k=>doc.companies.length||k!=="origin"&&k!=="company";if(!byOk(v.by))v.by="project";if(!doc.companies.length)v.companies=null;
+  const D=chartData(),set=(k,x)=>{v[k]=x;touchView();render();};
   const ctl=h("div",{class:"ctl"},
     h("label",{class:"f"},"Mesure",sel(Object.entries(MEASURES).map(([k,m])=>[k,m.t]),v.measure,x=>{v.measure=x;if(!MEASURES[x].by.includes(v.by))v.by="project";touchView();render();},{id:"cMeasure"})),
-    h("label",{class:"f"},"Répartir par",sel(MEASURES[v.measure].by.map(k=>[k,BY[k][0].toUpperCase()+BY[k].slice(1)]),v.by,x=>set("by",x),{id:"cBy"})),
+    h("label",{class:"f"},"Répartir par",sel(MEASURES[v.measure].by.filter(byOk).map(k=>[k,BY[k][0].toUpperCase()+BY[k].slice(1)]),v.by,x=>set("by",x),{id:"cBy"})),
     h("label",{class:"f"},"Barres",sel([["stack","Empilées"],["group","Côte à côte"]],v.layout,x=>set("layout",x),{id:"cLayout"})),
     h("label",{class:"f"},"Regrouper par",sel([["month","Mois"],["quarter","Trimestre"]],v.bucket,x=>set("bucket",x),{id:"cBucket"})),
     h("label",{class:"f"},"Unité",sel([["etp","ETP"],["jh","Jours·homme"]],doc.settings.unit,x=>{doc.settings.unit=x;touchView();render();},{id:"cUnit"})),
-    filterPop("Projets",doc.projects.map(p=>[p.id,nm(p)]),"projects"),filterPop("Rôles",[...roleNames()],"roles"),filterPop("Personnes",doc.people.map(p=>[p.id,nm(p)]),"people",v.measure!=="asg"));
+    filterPop("Projets",doc.projects.map(p=>[p.id,nm(p)]),"projects"),filterPop("Rôles",[...roleNames()],"roles"),filterPop("Personnes",doc.people.map(p=>[p.id,nm(p)]),"people",v.measure!=="asg"),
+    doc.companies.length?filterPop("Origines",[["int","Interne"],...doc.companies.map(c=>[c.id,nm(c)])],"companies",v.measure!=="asg"):null);
   const chk=(k,t,ok,why)=>h("label",{class:"c",title:ok?null:why},h("input",{type:"checkbox",checked:v[k]&&ok,disabled:!ok,onchange:e=>set(k,e.target.checked)}),t);
   const box=h("div",{class:"chart"});
   chartDraw=()=>{if(!D.series.length&&!D.cap)return;const w=box.clientWidth;if(w&&box._w!==w){box._w=w;box.replaceChildren(drawChart(D,w-2));}};
@@ -659,21 +698,21 @@ function viewChart(){
   const gaps=doc.projects.flatMap(p=>p.roles.flatMap(q=>ranges(months().map(i=>[i,need(q,mk(i))-asg(q.id,mk(i))]).filter(x=>x[1]>EPS)).map(r=>({p,q,r}))));
   const item=(t,d,val,f)=>h("li",null,h("button",{onclick:f},h("span",null,t,h("br"),h("span",{class:"small muted"},d)),h("span",{class:"v"},val)));
   const exportCSV=()=>{const q=x=>/^[=+\-@\t]/.test(x)?"'"+x:x,c=x=>typeof x==="number"?String(Math.round(x*1e4)/1e4).replace(".",","):`"${q(String(x)).replace(/"/g,'""')}"`;
-    const rows=[[`${MEASURES[v.measure].t} (${unit()})`,...D.groups.map(g=>g.long)],...D.full.map(x=>[x.label,...x.vals]),["Total",...D.total]];if(D.cmp)rows.push([D.cmpName,...D.cmp]);if(D.cap)rows.push(["Capacité",...D.cap]);
+    const rows=[[`${MEASURES[v.measure].t} (${unit()})`,...D.groups.map(g=>g.long)],...D.full.map(x=>[x.label,...x.vals]),["Total",...D.total]];if(D.cmp)rows.push([D.cmpName,...D.cmp]);if(D.cap)rows.push(["Capacité",...D.cap]);if(D.capInt)rows.push(["Capacité interne",...D.capInt]);
     download("plan-de-charge.csv",new Blob(["﻿"+rows.map(r=>r.map(c).join(";")).join("\r\n")],{type:"text/csv"}));};
   const exportPNG=()=>{const g=drawChart(D,1280,true),W=+g.getAttribute("width"),H=+g.getAttribute("height"),im=new Image();
     im.onload=()=>{const c=h("canvas",{width:W*2,height:H*2});c.getContext("2d").drawImage(im,0,0,W*2,H*2);c.toBlob(b=>download("plan-de-charge.png",b));};im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(g));};
   const tr=(l,a,c)=>h("tr",{class:c},h("th",null,l),a.map(x=>h("td",null,x>EPS?fmt(x):"")));
   return h("div",null,h("div",{class:"panel"},ctl,
       h("div",{class:"row"},h("div",null,h("h2",null,chartTitle()),h("p",{class:"small muted"},chartUnit())),h("span",{class:"sp"}),
-        chk("cap","Capacité",D.capOk,"Disponible en barres empilées et sans filtre de projet"),chk("cmp",v.measure==="asg"?"Besoin total":"Affecté total",D.cmpOk,"Disponible en barres empilées, pour le besoin ou l'affecté, sans filtre de personne"),chk("vals","Valeurs",v.layout==="stack","Disponible en barres empilées")),
+        chk("cap","Capacité",D.capOk,"Disponible en barres empilées et sans filtre de projet"),doc.people.some(ext)&&chk("capInt","Capacité interne",D.capOk&&D.hasInt,"Disponible en barres empilées, sans filtre de projet ni d'origine"),chk("cmp",v.measure==="asg"?"Besoin total":"Affecté total",D.cmpOk,"Disponible en barres empilées, pour le besoin ou l'affecté, sans filtre de personne"),chk("vals","Valeurs",v.layout==="stack","Disponible en barres empilées")),
       box,
-      h("div",{class:"legend"},D.series.map(x=>h("span",null,h("i",{class:"sw",style:`background:var(${x.color})`}),x.label)),D.cmp&&h("span",null,h("i",{class:"ln"}),D.cmpName+" total"),D.cap&&h("span",null,h("i",{class:"ln d"}),v.roles?"Capacité des rôles choisis":"Capacité de l'équipe")),
+      h("div",{class:"legend"},D.series.map(x=>h("span",null,h("i",{class:"sw",style:`background:var(${x.color})`}),x.label)),D.cmp&&h("span",null,h("i",{class:"ln"}),D.cmpName+" total"),D.cap&&h("span",null,h("i",{class:"ln d"}),v.roles?"Capacité des rôles choisis":doc.people.some(ext)?"Capacité totale":"Capacité de l'équipe"),D.capInt&&h("span",null,h("i",{class:"ln t"}),"Capacité interne")),
       h("details",{class:"tbl",open:!!ui.table,ontoggle:e=>ui.table=e.target.open},h("summary",null,"Tableau des valeurs"),
-        h("div",{class:"scroll",style:"margin-bottom:0"},h("table",null,h("thead",null,h("tr",null,h("th",null,unit()),D.groups.map(g=>h("th",null,g.l1,h("br"),String(g.year))))),h("tbody",null,D.full.map(x=>tr(x.label,x.vals)),tr("Total",D.total,"need"),D.cmp&&tr(D.cmpName+" total",D.cmp),D.cap&&tr("Capacité",D.cap))))),
+        h("div",{class:"scroll",style:"margin-bottom:0"},h("table",null,h("thead",null,h("tr",null,h("th",null,unit()),D.groups.map(g=>h("th",null,g.l1,h("br"),String(g.year))))),h("tbody",null,D.full.map(x=>tr(x.label,x.vals)),tr("Total",D.total,"need"),D.cmp&&tr(D.cmpName+" total",D.cmp),D.cap&&tr("Capacité",D.cap),D.capInt&&tr("Capacité interne",D.capInt))))),
       h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",onclick:exportPNG},"Exporter l'image"),h("button",{class:"btn",onclick:exportCSV},"Exporter le tableau (CSV)"))),
     h("div",{class:"two"},
-      h("div",{class:"panel"},h("h3",null,"Personnes en surcharge"),over.length?h("ul",{class:"list"},over.map(({p,r})=>item(nm(p),rl(r),`+${fmt(r.max*K())} ${unit()}${r.a!==r.b?" max.":""}`,()=>{ui.tab="people";ui.open.add(p.id);render();}))):h("p",{class:"muted",style:"margin-top:8px"},"Aucune surcharge sur la fenêtre.")),
+      h("div",{class:"panel"},h("h3",null,"Personnes en surcharge"),over.length?h("ul",{class:"list"},over.map(({p,r})=>item(nm(p)+(ext(p)?` (${soc(p)})`:""),rl(r),`+${fmt(r.max*K())} ${unit()}${r.a!==r.b?" max.":""}`,()=>{ui.tab="people";ui.open.add(p.id);render();}))):h("p",{class:"muted",style:"margin-top:8px"},"Aucune surcharge sur la fenêtre.")),
       h("div",{class:"panel"},h("h3",null,"Besoins à pourvoir"),gaps.length?h("ul",{class:"list"},gaps.map(({p,q,r})=>item(`${nm(p)}, ${nm(q)}`,rl(r),`${fmt(r.max*K())} ${unit()}${r.a!==r.b?" max.":""}`,()=>{ui.tab="projects";ui.project=p.id;render();}))):h("p",{class:"muted",style:"margin-top:8px"},"Tous les besoins de la fenêtre sont couverts."))));
 }
 
@@ -751,13 +790,14 @@ function example(){
   const d=freshDoc(),n=nowM();d.name="Exemple de plan de charge";
   const L=(a,vals)=>Object.fromEntries(vals.map((v,i)=>[mk(n+a+i),v]).filter(x=>x[1]));
   const rep=(v,k)=>Array(k).fill(v);
-  const pp=(name,role,capacity=1,x={})=>{const p={id:uid(),name,role,capacity,from:null,to:null,avail:{},...x};d.people.push(p);return p;};
-  const ana=pp("Anaïs B.","Chef de projet"),mar=pp("Marc D.","Architecte"),sof=pp("Sofia L.","Développeur C++"),hug=pp("Hugo P.","Développeur C++"),ines=pp("Inès R.","Développeur C++",.8),tom=pp("Thomas V.","Testeur"),lea=pp("Léa M.","Testeur",1,{from:mk(n+2)});
+  const pp=(name,role,capacity=1,x={})=>{const p={id:uid(),companyId:null,name,role,capacity,from:null,to:null,avail:{},...x};d.people.push(p);return p;};
+  const sa={id:uid(),name:"Société A"},sb={id:uid(),name:"Société B"};d.companies.push(sa,sb);
+  const ana=pp("Anaïs B.","Chef de projet"),mar=pp("Marc D.","Architecte"),sof=pp("Sofia L.","Développeur C++"),hug=pp("Hugo P.","Développeur C++"),ines=pp("Inès R.","Développeur C++",.8,{companyId:sa.id}),tom=pp("Thomas V.","Testeur"),lea=pp("Léa M.","Testeur",1,{from:mk(n+2),companyId:sa.id}),eqb=pp("Équipe Société B","Développeur C++",2,{companyId:sb.id});
   const pr=(name,color,roles)=>{const p={id:uid(),name,color,roles:[]};d.projects.push(p);for(const[rn,load,as]of roles){const r={id:uid(),name:rn,load};p.roles.push(r);for(const[q,l]of as)d.assignments.push({id:uid(),personId:q.id,roleId:r.id,load:l});}};
   pr("Refonte IHM",0,[["Chef de projet",L(0,rep(.5,10)),[[ana,L(0,rep(.5,10))]]],["Développeur C++",L(0,[1,2,2,2,2,2,1.5,1,1,.5]),[[sof,L(0,rep(1,9))],[hug,L(1,[1,1,1,1,.5])]]],["Testeur",L(2,[.5,.5,1,1,1,1,.5,.5]),[[tom,L(2,[.5,.5,1,1,1,1,.5,.5])]]]]);
   pr("Passerelle temps réel",1,[["Architecte",L(0,[.5,.5,.5,.3,.2,.2]),[[mar,L(0,[.5,.5,.5,.3,.2,.2])]]],["Développeur C++",L(0,[1,1,1.5,1.5,1.5,1,1]),[[ines,L(0,rep(.8,7))],[hug,L(0,[1,.2,.2,.2])]]],["Testeur",L(1,[.3,.5,.5,.5,.5,.5]),[[tom,L(1,[.3,.5,.5,.5])]]]]);
-  pr("Plateforme d'essais",2,[["Chef de projet",L(3,rep(.3,9)),[[ana,L(3,rep(.3,9))]]],["Architecte",L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3]),[[mar,L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3])]]],["Développeur C++",L(4,[1,1,2,2,2,2,1.5,1]),[[hug,L(6,[1,1,1,1,1,1])]]]]);
-  pr("Maintenance",3,[["Développeur C++",L(0,rep(.5,12)),[]],["Testeur",L(0,rep(.2,12)),[[lea,L(2,rep(.2,10))]]]]);
+  pr("Plateforme d'essais",2,[["Chef de projet",L(3,rep(.3,9)),[[ana,L(3,rep(.3,9))]]],["Architecte",L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3]),[[mar,L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3])]]],["Développeur C++",L(4,[1,1,2,2,2,2,1.5,1]),[[hug,L(6,[1,1,1,1,1,1])],[eqb,L(5,[.5,1,1,1,1,.5])]]]]);
+  pr("Maintenance",3,[["Développeur C++",L(0,rep(.5,12)),[[eqb,L(0,rep(.5,12))]]],["Testeur",L(0,rep(.2,12)),[[lea,L(2,rep(.2,10))]]]]);
   return d;
 }
 
