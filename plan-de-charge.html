@@ -10,6 +10,7 @@
   --page:#eef1f4; --surface:#ffffff; --sunk:#f5f7f9; --ink:#1a2430; --muted:#56626f; --line:#dbe1e7; --axis:#b4bec8;
   --accent:#0b5d7a; --accent-ink:#ffffff; --accent-wash:#dcebf1; --crit:#b3261e; --crit-wash:#fbe3e1; --ok:#006c10; --other:#8793a0;
   --s0:#257de0; --s1:#f47230; --s2:#00b894; --s3:#f2a600; --s4:#ee7fac; --s5:#008a17; --s6:#6a4ce2; --s7:#ec4647;
+  --s8:#12a5cf; --s9:#99582a; --s10:#93b81f; --s11:#a136b5; --s12:#f79a72; --s13:#2b4fb5; --s14:#4cc4ae; --s15:#a01c55; --sub:#b0125f;
   --shadow:0 8px 28px rgba(20,35,50,.18);
 }
 @media (prefers-color-scheme:dark){:root{
@@ -17,6 +18,7 @@
   --page:#12161b; --surface:#1b2026; --sunk:#222930; --ink:#e8ecf0; --muted:#9eaab6; --line:#323b45; --axis:#52606d;
   --accent:#74bfdb; --accent-ink:#0d2029; --accent-wash:#203a46; --crit:#ff8f87; --crit-wash:#4a2423; --ok:#62c765; --other:#7c8894;
   --s0:#338ced; --s1:#e76624; --s2:#00a888; --s3:#d28e05; --s4:#e24d8b; --s5:#0aac23; --s6:#9887ef; --s7:#eb6263;
+  --s8:#1ea3cc; --s9:#a5623a; --s10:#8aab30; --s11:#c062d3; --s12:#d38560; --s13:#5f6ee0; --s14:#3fae9e; --s15:#bd4a7a; --sub:#ff8fc0;
   --shadow:0 8px 28px rgba(0,0,0,.5);
 }}
 *{box-sizing:border-box}
@@ -148,7 +150,7 @@ td.off{background:repeating-linear-gradient(135deg,var(--surface) 0 5px,var(--su
 .fiche{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:12px 0;position:sticky;left:34px;width:max-content;max-width:calc(100vw - 110px);text-align:left;white-space:normal}
 td.fic{background:var(--sunk);height:auto;text-align:left}
 .empty{max-width:560px;padding:32px 0;display:flex;flex-direction:column;gap:12px}
-.colors{display:flex;gap:4px}
+.colors{display:grid;grid-template-columns:repeat(8,26px);gap:4px}
 .colors button{width:26px;height:26px;border-radius:6px;border:2px solid var(--surface);padding:0}
 .colors button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
 
@@ -218,6 +220,7 @@ function fillEl(e,props,kids){
   return e;}
 const h=(t,p,...k)=>fillEl(document.createElement(t),p,k);
 const s=(t,p,...k)=>fillEl(document.createElementNS(SVGNS,t),p,k);
+const NC=16; /* couleurs de la palette : --s0 à --s15 */
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-3);
 const MOIS=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 const MOISL=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
@@ -237,7 +240,7 @@ const norm=t=>(t||"").trim().toLocaleLowerCase("fr");
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 /* ───────────── Modèle ───────────── */
-const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null,companies:null,capInt:true});
+const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null,companies:null,capInt:true,sub:true});
 const freshDoc=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},projects:[],companies:[],people:[],assignments:[]});
 let doc=freshDoc(), ui={tab:"chart",project:null,open:new Set()};
 
@@ -253,7 +256,7 @@ function normalize(d){
   const v=Object.assign(freshView(),S.view||{});for(const k of["projects","roles","people","companies"])if(!Array.isArray(v[k]))v[k]=null;
   if(!MEASURES[v.measure])v.measure="need";if(!MEASURES[v.measure].by.includes(v.by))v.by="project";
   o.settings.view=v;
-  o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),color:Number.isInteger(p.color)&&p.color>=0&&p.color<8?p.color:i%8,
+  o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),color:Number.isInteger(p.color)&&p.color>=0&&p.color<NC?p.color:i%NC,
     roles:(Array.isArray(p.roles)?p.roles:[]).map(r=>({id:id(r.id),name:String(r.name||""),load:cleanLoad(r.load)}))}));
   o.companies=(Array.isArray(d.companies)?d.companies:[]).map(c=>({id:id(c.id),name:String(c.name||"")}));
   const C=new Set(o.companies.map(c=>c.id));
@@ -448,7 +451,7 @@ const btnDel=(t,f)=>h("button",{class:"btn bare del ico",title:t,"aria-label":t,
 
 /* ───────────── Vue Projets ───────────── */
 function addProject(name){
-  const used=Array(8).fill(0);doc.projects.forEach(p=>used[p.color]++);
+  const used=Array(NC).fill(0);doc.projects.forEach(p=>used[p.color]++);
   const p={id:uid(),name,color:used.indexOf(Math.min(...used)),roles:[]};ui.project=p.id;ui.tab="projects";edit(()=>doc.projects.push(p),true);
   setTimeout(()=>$("newRole")?.focus());
 }
@@ -494,7 +497,7 @@ function viewProjects(){
       gapRow(r));});
   const det=h("div",{class:"panel"},
     h("div",{class:"row",style:"margin-bottom:12px"},textField(()=>p.name,v=>p.name=v,{class:"in ghost title","aria-label":"Nom du projet"}),
-      h("div",{class:"colors",role:"group","aria-label":"Couleur du projet"},Array.from({length:8},(_,c)=>h("button",{"aria-label":`Couleur ${c+1}`,"aria-pressed":String(c===p.color),style:`background:var(--s${c})`,onclick:()=>edit(()=>p.color=c,true)}))),
+      h("div",{class:"colors",role:"group","aria-label":"Couleur du projet"},Array.from({length:NC},(_,c)=>h("button",{"aria-label":`Couleur ${c+1}`,"aria-pressed":String(c===p.color),style:`background:var(--s${c})`,onclick:()=>edit(()=>p.color=c,true)}))),
       h("button",{class:"btn bare del",onclick:()=>{const ids=new Set(p.roles.map(r=>r.id));edit(()=>{doc.projects.splice(doc.projects.indexOf(p),1);doc.assignments=doc.assignments.filter(a=>!ids.has(a.roleId));},true);removed(`Projet ${nm(p)} supprimé`);}},"Supprimer le projet")),
     h("div",{class:"row",style:"margin-bottom:14px"},addForm("newRole","Nom du rôle","Ajouter un rôle",v=>{const r={id:uid(),name:v,load:{}};edit(()=>p.roles.push(r),true);setTimeout(()=>{[...document.querySelectorAll("tr.need")].map(x=>x.querySelector(".cell")).filter(Boolean).pop()?.focus();});},"roleNames"),
       h("span",{class:"small muted"},`Valeurs en ${jh()?"jours·homme":"ETP"} par mois`)),
@@ -600,15 +603,19 @@ function chartData(){
   let series=[...S.values()].map(x=>({...x,vals:val(i=>x.fs.reduce((t,f)=>t+f(i),0))}));
   series.forEach(x=>x.sum=x.vals.reduce((a,b)=>a+b,0));series=series.filter(x=>x.sum>EPS);
   const full=series;
-  if(series.length>8){const top=new Set([...series].sort((a,b)=>b.sum-a.sum).slice(0,7)),rest=series.filter(x=>!top.has(x));
+  if(series.length>NC){const top=new Set([...series].sort((a,b)=>b.sum-a.sum).slice(0,NC-1)),rest=series.filter(x=>!top.has(x));
     series=series.filter(x=>top.has(x));series.push({key:"_o",label:`Autres (${rest.length})`,slot:-1,vals:groups.map((_,j)=>rest.reduce((t,x)=>t+x.vals[j],0))});}
-  const taken=new Set(),late=[];for(const x of series){if(x.slot<0){x.color="--other";continue;}if(x.slot<8&&!taken.has(x.slot)){taken.add(x.slot);x.color="--s"+x.slot;}else late.push(x);}
+  const taken=new Set(),late=[];for(const x of series){if(x.slot<0){x.color="--other";continue;}if(x.slot<NC&&!taken.has(x.slot)){taken.add(x.slot);x.color="--s"+x.slot;}else late.push(x);}
   for(const x of late){let c=0;while(taken.has(c))c++;taken.add(c);x.color="--s"+c;}
   const total=groups.map((_,j)=>full.reduce((t,x)=>t+x.vals[j],0));
   const stack=v.layout==="stack",capOk=stack&&!v.projects,cmpOk=stack&&v.measure!=="gap"&&!pf;
   const capP=doc.people.filter(q=>pOk(q)&&on(v.roles,norm(q.role)));
   const capI=doc.people.some(ext)&&!(isA&&v.companies);
-  return{groups,series,full,total,capOk,cmpOk,hasInt:capI,
+  /* Nombre de sous-traitants affectés : 1 par intervenant nommé ; une équipe sans noms (capacité > 1) compte pour ses ETP affectés, arrondis au-dessus. */
+  const heads=i=>doc.people.reduce((t,q)=>{if(!ext(q)||!pOk(q))return t;let l=0;for(const a of doc.assignments)if(a.personId===q.id&&ids0.has(a.roleId))l+=a.load[mk(i)]||0;return l>EPS?t+(q.capacity>1?Math.max(1,Math.ceil(l-EPS)):1):t;},0);
+  const subOn=v.sub&&doc.people.some(ext);
+  return{groups,series,full,
+    sub:subOn?groups.map(g=>g.ms.reduce((t,i)=>t+heads(i),0)/g.ms.length):null,subY:subOn?val(heads):null,total,capOk,cmpOk,hasInt:capI,
     capInt:capOk&&v.capInt&&capI?val(i=>capP.reduce((t,q)=>ext(q)?t:t+avail(q,i),0)):null,
     cap:capOk&&v.cap&&doc.people.length?val(i=>capP.reduce((t,q)=>t+avail(q,i),0)):null,
     cmp:cmpOk&&v.cmp?val(i=>roles.reduce((t,{r})=>t+(v.measure==="need"?asg(r.id,mk(i)):need(r,mk(i))),0)):null,
@@ -618,17 +625,19 @@ const chartTitle=()=>{const v=V(),a=wStart();return`${MEASURES[v.measure].t} par
 const chartUnit=()=>jh()?`Jours·homme par ${V().bucket==="quarter"?"trimestre":"mois"}`:V().bucket==="quarter"?"ETP, moyenne du trimestre":"ETP";
 function niceStep(max){const r=max/5,p=10**Math.floor(Math.log10(r)),n=r/p;return(n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p;}
 const roundTop=(x,y,w,hh,r)=>{r=Math.min(r,w/2,hh);return`M${x} ${y+hh}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+hh}Z`;};
+/* Place la légende de l'image exportée, sur autant de lignes que nécessaire */
+function legend(series,width){let x=16,row=0;const items=series.map(q=>{const w=34+q.label.length*6.8;if(x>16&&x+w>width-16){x=16;row++;}const o={q,x,row};x+=w;return o;});return{items,rows:row+1};}
 function drawChart(D,width,exp){
-  const C=Object.fromEntries(["--surface","--ink","--muted","--line","--axis","--other",..."01234567".split("").map(i=>"--s"+i)].map(k=>[k,css(k)]));
-  const v=V(),n=D.groups.length,L=46,R=D.capInt?108:D.cap||D.cmp?92:12,T=exp?84:22,B=44,PH=exp?380:320;
+  const C=Object.fromEntries(["--surface","--ink","--muted","--line","--axis","--other","--sub",...Array.from({length:NC},(_,i)=>"--s"+i)].map(k=>[k,css(k)]));
+  const v=V(),n=D.groups.length,L=46,R=D.sub||D.capInt?112:D.cap||D.cmp?92:12,T=exp?84+20*(legend(D.series,Math.max(width,900)).rows-1):22,B=44,PH=exp?380:320;
   const minSlot=v.layout==="group"?Math.max(36,D.series.length*9+12):36;
   width=Math.max(width,L+R+n*minSlot);const H=T+PH+B,slot=(width-L-R)/n;
-  const max=Math.max(...D.total.map((t,j)=>v.layout==="stack"?t:Math.max(0,...D.series.map(x=>x.vals[j]))),...(D.cap||[0]),...(D.capInt||[0]),...(D.cmp||[0]),.5);
+  const max=Math.max(...D.total.map((t,j)=>v.layout==="stack"?t:Math.max(0,...D.series.map(x=>x.vals[j]))),...(D.cap||[0]),...(D.capInt||[0]),...(D.subY||[0]),...(D.cmp||[0]),.5);
   const st=niceStep(max*1.04),top=Math.ceil(max*1.04/st)*st,Y=x=>T+PH-x/top*PH;
   const g=s("svg",{xmlns:SVGNS,width,height:H,viewBox:`0 0 ${width} ${H}`,"font-family":"Segoe UI, system-ui, -apple-system, sans-serif","font-size":12,role:exp?null:"group","aria-label":chartTitle()});
   const tx=(x,y,t,p)=>s("text",{x,y,fill:C["--muted"],...p},t);
   if(exp){g.append(s("rect",{width,height:H,fill:C["--surface"]}),tx(L-30,26,chartTitle(),{fill:C["--ink"],"font-size":17,"font-weight":600}),tx(L-30,44,chartUnit()));
-    let x=L-30;for(const q of D.series){g.append(s("rect",{x,y:56,width:11,height:11,rx:3,fill:C[q.color]}),tx(x+16,66,q.label));x+=34+q.label.length*6.6;}}
+    for(const{q,x,row}of legend(D.series,Math.max(width,900)).items)g.append(s("rect",{x,y:56+row*20,width:11,height:11,rx:3,fill:C[q.color]}),tx(x+16,66+row*20,q.label));}
   for(let t=0;t<=top+1e-9;t+=st)g.append(s("line",{x1:L,x2:width-R,y1:Y(t),y2:Y(t),stroke:C[t?"--line":"--axis"]}),tx(L-8,Y(t)+4,fmt(t),{"text-anchor":"end"}));
   D.groups.forEach((gr,j)=>{
     const cx=L+slot*(j+.5);
@@ -638,7 +647,7 @@ function drawChart(D,width,exp){
       const w=Math.min(38,slot*.62),vis=D.series.filter(x=>x.vals[j]>0);let acc=0;
       vis.forEach((x,q)=>{const y0=Y(acc),y1=Y(acc+x.vals[j]);acc+=x.vals[j];const last=q===vis.length-1,hh=Math.max(.5,y0-y1-(last?0:2));
         b.append(s("path",{d:last?roundTop(cx-w/2,y0-hh,w,hh,4):`M${cx-w/2} ${y0-hh}h${w}v${hh}h${-w}Z`,fill:C[x.color]}));});
-      if(v.vals&&D.total[j]>EPS&&slot>=34)b.append(tx(cx,Y(acc)-6,nf1.format(D.total[j]),{"text-anchor":"middle",fill:C["--ink"],"font-weight":600,stroke:C["--surface"],"stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round",class:"lab"}));
+      if(v.vals&&D.total[j]>EPS&&slot>=34)b.append(tx(cx,D.sub&&Math.abs(Y(acc)-10-Y(D.subY[j]))<18?Math.min(Y(acc)-6,Y(D.subY[j])-15):Y(acc)-6,nf1.format(D.total[j]),{"text-anchor":"middle",fill:C["--ink"],"font-weight":600,stroke:C["--surface"],"stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round",class:"lab"}));
     }else{const w=Math.min(24,(slot*.8)/Math.max(1,D.series.length)-2),tw=(w+2)*D.series.length-2;
       D.series.forEach((x,q)=>{const hh=T+PH-Y(x.vals[j]);if(hh>0)b.append(s("path",{d:roundTop(cx-tw/2+q*(w+2),Y(x.vals[j]),w,hh,4),fill:C[x.color]}));});}
     const cur=gr.ms.includes(nowM());
@@ -648,18 +657,23 @@ function drawChart(D,width,exp){
   const ends=[];
   for(const[c,name,dash]of[[D.cap,"Capacité","6 4"],[D.capInt,"Cap. interne","2 4"]])if(c){const d=c.map((x,j)=>`${j?"L":"M"}${L+slot*j} ${Y(x)}H${L+slot*(j+1)}`).join("");g.append(s("path",{d,fill:"none",stroke:C["--muted"],"stroke-width":dash[0]==="2"?2:1.5,"stroke-dasharray":dash,"pointer-events":"none"}));ends.push([name,c[n-1]]);}
   if(D.cmp){const pt=D.cmp.map((c,j)=>[L+slot*(j+.5),Y(c)]);g.append(s("path",{d:pt.map((p,j)=>(j?"L":"M")+p.join(" ")).join(""),fill:"none",stroke:C["--ink"],"stroke-width":2,"stroke-linejoin":"round","pointer-events":"none"}),...pt.map(p=>s("circle",{cx:p[0],cy:p[1],r:4,fill:C["--ink"],stroke:C["--surface"],"stroke-width":2,"pointer-events":"none"})));ends.push([D.cmpName,D.cmp[n-1]]);}
+  const badges=[];
+  if(D.sub){const pt=D.subY.map((c,j)=>[L+slot*(j+.5),Y(c)]),d=pt.map((p,j)=>(j?"L":"M")+p.join(" ")).join("");
+    for(const[c,w]of[["--surface",6],["--sub",2.5]])g.append(s("path",{d,fill:"none",stroke:C[c],"stroke-width":w,"stroke-linejoin":"round","stroke-linecap":"round","pointer-events":"none"}));
+    pt.forEach((p,j)=>badges.push(s("g",{"pointer-events":"none"},s("circle",{cx:p[0],cy:p[1],r:11,fill:C["--surface"],stroke:C["--sub"],"stroke-width":2.5}),s("text",{x:p[0],y:p[1]+4,"text-anchor":"middle","font-weight":700,"font-size":11,fill:C["--ink"]},nf1.format(D.sub[j])))));
+    ends.push(["",D.subY[n-1],`${nf1.format(D.sub[n-1])} sous-traitant${D.sub[n-1]>=2?"s":""}`]);}
   ends.sort((x,y)=>y[1]-x[1]);const ey=ends.map(e=>Y(e[1])+4);
   for(let q=0;q<40;q++)for(let i=1;i<ey.length;i++){const d=15-(ey[i]-ey[i-1]);if(d>.1){ey[i]+=d/2;ey[i-1]-=d/2;}}
   for(let i=ey.length-1,lim=T+PH+4;i>=0;i--){ey[i]=Math.min(ey[i],lim);lim=ey[i]-15;}
-  ends.forEach((e,i)=>g.append(tx(width-R+6,ey[i],`${e[0]} ${nf1.format(e[1])}`,{fill:C[e[0].startsWith("Cap")?"--muted":"--ink"]})));
-  g.append(...g.querySelectorAll(".lab"));g.querySelectorAll(".lab").forEach(e=>e.setAttribute("pointer-events","none"));
+  ends.forEach((e,i)=>g.append(tx(width-R+6,ey[i],e[2]||`${e[0]} ${nf1.format(e[1])}`,{fill:C[e[0].startsWith("Cap")?"--muted":"--ink"]})));
+  g.append(...badges,...g.querySelectorAll(".lab"));g.querySelectorAll(".lab").forEach(e=>e.setAttribute("pointer-events","none"));
   return g;
 }
 function tip(D,j,x,y){
   const t=$("tip"),row=(v,l,k)=>h("div",null,k||h("span",{class:"k"}),h("b",null,fmt(v)),h("span",{class:"muted"},l));
   t.replaceChildren(h("div",{style:"font-weight:650;margin-bottom:4px"},D.groups[j].long),
     ...[...D.series].reverse().filter(q=>q.vals[j]>EPS).map(q=>row(q.vals[j],q.label,h("span",{class:"k",style:`background:var(${q.color})`}))),h("hr"),row(D.total[j],`Total, ${unit()}`),
-    ...(D.cmp?[row(D.cmp[j],D.cmpName)]:[]),...(D.cap?[row(D.cap[j],"Capacité")]:[]),...(D.capInt?[row(D.capInt[j],"Capacité interne")]:[]));
+    ...(D.cmp?[row(D.cmp[j],D.cmpName)]:[]),...(D.cap?[row(D.cap[j],"Capacité")]:[]),...(D.capInt?[row(D.capInt[j],"Capacité interne")]:[]),...(D.sub?[row(D.sub[j],"Sous-traitants (personnes)",h("span",{class:"k",style:"background:var(--sub)"}))]:[]));
   t.style.display="block";const r=t.getBoundingClientRect();
   t.style.left=Math.max(8,x+16+r.width>innerWidth-8?x-r.width-16:x+16)+"px";t.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y-r.height/2))+"px";
 }
@@ -698,18 +712,18 @@ function viewChart(){
   const gaps=doc.projects.flatMap(p=>p.roles.flatMap(q=>ranges(months().map(i=>[i,need(q,mk(i))-asg(q.id,mk(i))]).filter(x=>x[1]>EPS)).map(r=>({p,q,r}))));
   const item=(t,d,val,f)=>h("li",null,h("button",{onclick:f},h("span",null,t,h("br"),h("span",{class:"small muted"},d)),h("span",{class:"v"},val)));
   const exportCSV=()=>{const q=x=>/^[=+\-@\t]/.test(x)?"'"+x:x,c=x=>typeof x==="number"?String(Math.round(x*1e4)/1e4).replace(".",","):`"${q(String(x)).replace(/"/g,'""')}"`;
-    const rows=[[`${MEASURES[v.measure].t} (${unit()})`,...D.groups.map(g=>g.long)],...D.full.map(x=>[x.label,...x.vals]),["Total",...D.total]];if(D.cmp)rows.push([D.cmpName,...D.cmp]);if(D.cap)rows.push(["Capacité",...D.cap]);if(D.capInt)rows.push(["Capacité interne",...D.capInt]);
+    const rows=[[`${MEASURES[v.measure].t} (${unit()})`,...D.groups.map(g=>g.long)],...D.full.map(x=>[x.label,...x.vals]),["Total",...D.total]];if(D.cmp)rows.push([D.cmpName,...D.cmp]);if(D.cap)rows.push(["Capacité",...D.cap]);if(D.capInt)rows.push(["Capacité interne",...D.capInt]);if(D.sub)rows.push(["Sous-traitants (personnes)",...D.sub]);
     download("plan-de-charge.csv",new Blob(["﻿"+rows.map(r=>r.map(c).join(";")).join("\r\n")],{type:"text/csv"}));};
   const exportPNG=()=>{const g=drawChart(D,1280,true),W=+g.getAttribute("width"),H=+g.getAttribute("height"),im=new Image();
     im.onload=()=>{const c=h("canvas",{width:W*2,height:H*2});c.getContext("2d").drawImage(im,0,0,W*2,H*2);c.toBlob(b=>download("plan-de-charge.png",b));};im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(g));};
   const tr=(l,a,c)=>h("tr",{class:c},h("th",null,l),a.map(x=>h("td",null,x>EPS?fmt(x):"")));
   return h("div",null,h("div",{class:"panel"},ctl,
       h("div",{class:"row"},h("div",null,h("h2",null,chartTitle()),h("p",{class:"small muted"},chartUnit())),h("span",{class:"sp"}),
-        chk("cap","Capacité",D.capOk,"Disponible en barres empilées et sans filtre de projet"),doc.people.some(ext)&&chk("capInt","Capacité interne",D.capOk&&D.hasInt,"Disponible en barres empilées, sans filtre de projet ni d'origine"),chk("cmp",v.measure==="asg"?"Besoin total":"Affecté total",D.cmpOk,"Disponible en barres empilées, pour le besoin ou l'affecté, sans filtre de personne"),chk("vals","Valeurs",v.layout==="stack","Disponible en barres empilées")),
+        chk("cap","Capacité",D.capOk,"Disponible en barres empilées et sans filtre de projet"),doc.people.some(ext)&&chk("capInt","Capacité interne",D.capOk&&D.hasInt,"Disponible en barres empilées, sans filtre de projet ni d'origine"),doc.people.some(ext)&&chk("sub","Sous-traitants",true),chk("cmp",v.measure==="asg"?"Besoin total":"Affecté total",D.cmpOk,"Disponible en barres empilées, pour le besoin ou l'affecté, sans filtre de personne"),chk("vals","Valeurs",v.layout==="stack","Disponible en barres empilées")),
       box,
-      h("div",{class:"legend"},D.series.map(x=>h("span",null,h("i",{class:"sw",style:`background:var(${x.color})`}),x.label)),D.cmp&&h("span",null,h("i",{class:"ln"}),D.cmpName+" total"),D.cap&&h("span",null,h("i",{class:"ln d"}),v.roles?"Capacité des rôles choisis":doc.people.some(ext)?"Capacité totale":"Capacité de l'équipe"),D.capInt&&h("span",null,h("i",{class:"ln t"}),"Capacité interne")),
+      h("div",{class:"legend"},D.series.map(x=>h("span",null,h("i",{class:"sw",style:`background:var(${x.color})`}),x.label)),D.cmp&&h("span",null,h("i",{class:"ln"}),D.cmpName+" total"),D.cap&&h("span",null,h("i",{class:"ln d"}),v.roles?"Capacité des rôles choisis":doc.people.some(ext)?"Capacité totale":"Capacité de l'équipe"),D.capInt&&h("span",null,h("i",{class:"ln t"}),"Capacité interne"),D.sub&&h("span",null,h("i",{class:"ln",style:"border-color:var(--sub)"}),"Nombre de sous-traitants affectés")),
       h("details",{class:"tbl",open:!!ui.table,ontoggle:e=>ui.table=e.target.open},h("summary",null,"Tableau des valeurs"),
-        h("div",{class:"scroll",style:"margin-bottom:0"},h("table",null,h("thead",null,h("tr",null,h("th",null,unit()),D.groups.map(g=>h("th",null,g.l1,h("br"),String(g.year))))),h("tbody",null,D.full.map(x=>tr(x.label,x.vals)),tr("Total",D.total,"need"),D.cmp&&tr(D.cmpName+" total",D.cmp),D.cap&&tr("Capacité",D.cap),D.capInt&&tr("Capacité interne",D.capInt))))),
+        h("div",{class:"scroll",style:"margin-bottom:0"},h("table",null,h("thead",null,h("tr",null,h("th",null,unit()),D.groups.map(g=>h("th",null,g.l1,h("br"),String(g.year))))),h("tbody",null,D.full.map(x=>tr(x.label,x.vals)),tr("Total",D.total,"need"),D.cmp&&tr(D.cmpName+" total",D.cmp),D.cap&&tr("Capacité",D.cap),D.capInt&&tr("Capacité interne",D.capInt),D.sub&&tr("Sous-traitants (personnes)",D.sub))))),
       h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",onclick:exportPNG},"Exporter l'image"),h("button",{class:"btn",onclick:exportCSV},"Exporter le tableau (CSV)"))),
     h("div",{class:"two"},
       h("div",{class:"panel"},h("h3",null,"Personnes en surcharge"),over.length?h("ul",{class:"list"},over.map(({p,r})=>item(nm(p)+(ext(p)?` (${soc(p)})`:""),rl(r),`+${fmt(r.max*K())} ${unit()}${r.a!==r.b?" max.":""}`,()=>{ui.tab="people";ui.open.add(p.id);render();}))):h("p",{class:"muted",style:"margin-top:8px"},"Aucune surcharge sur la fenêtre.")),
