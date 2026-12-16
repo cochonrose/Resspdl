@@ -115,7 +115,7 @@ table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-num
 th,td{border-bottom:1px solid var(--line);padding:0 8px;height:38px;text-align:right;white-space:nowrap;font-weight:400;background:var(--surface)}
 thead th{font-size:13px;color:var(--muted);height:34px}
 th.now{color:var(--accent);font-weight:700}
-th:first-child{position:sticky;left:0;z-index:3;text-align:left;border-right:1px solid var(--line);padding-left:16px;min-width:300px;width:300px}
+th:first-child{position:sticky;left:0;z-index:3;text-align:left;border-right:1px solid var(--line);padding-left:16px;min-width:282px;width:282px}
 td.m{padding:0;min-width:58px;width:74px}
 td.tot,th.tot{font-weight:600;padding-right:16px;border-left:1px solid var(--line)}
 .who{display:flex;align-items:center;gap:4px}
@@ -138,8 +138,17 @@ tbody+tbody:not(.add) tr:first-child>*{border-top:6px solid var(--page)}
 .good{color:var(--ok)!important}
 td.occ{text-align:right;padding:0 8px}
 td.off{background:repeating-linear-gradient(135deg,var(--surface) 0 5px,var(--sunk) 5px 8px);color:var(--muted)}
-.cols{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;align-items:start}
+.cols{display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;align-items:start}
 .plist{display:flex;flex-direction:column;gap:2px}
+.pi,.cat{display:flex;align-items:center;border-radius:6px}
+.pi .p{flex:1;min-width:0}
+.grip{border:0;background:none;color:var(--axis);width:24px;align-self:stretch;min-height:32px;padding:0;display:grid;place-items:center;cursor:grab;touch-action:none;border-radius:5px;flex:none}
+.grip:hover{color:var(--ink)} .moving{box-shadow:var(--shadow);background:var(--surface);position:relative;z-index:5} .moving .grip{cursor:grabbing;color:var(--accent)}
+.cols>div:first-child form{flex-wrap:nowrap} .cols>div:first-child form .in{flex:1;min-width:0}
+.cats{margin-top:20px;border-top:1px solid var(--line);padding-top:12px} .cats>summary{cursor:pointer;font-weight:650;margin-bottom:6px}
+.clist{display:flex;flex-direction:column;margin-bottom:8px}
+.cat .pop>summary{padding:8px} .cat .sw{width:16px;height:16px;border-radius:4px;display:block} .cat .in{flex:1;width:60px;min-width:0;min-height:32px;padding:4px 6px}
+.cat .pop>div{padding:10px;max-width:none}
 .plist button.p{display:flex;gap:10px;align-items:flex-start;border:0;background:none;text-align:left;border-radius:6px;padding:8px 10px}
 .plist button.p:hover{background:color-mix(in srgb,var(--surface) 60%,transparent)}
 .plist button.p[aria-current=true]{background:var(--surface);box-shadow:inset 3px 0 0 var(--accent)}
@@ -169,7 +178,7 @@ details.tbl .scroll{margin-top:12px}
   header,#win{padding-left:14px;padding-right:14px} main{padding:14px}
   .two,.cols{grid-template-columns:minmax(0,1fr)}
   .plist{flex-direction:row;overflow-x:auto;padding-bottom:4px}
-  .plist button.p{flex:none;max-width:210px;background:color-mix(in srgb,var(--surface) 60%,transparent)}
+  .pi{flex:none} .plist button.p{max-width:210px;background:color-mix(in srgb,var(--surface) 60%,transparent)}
   #planName{width:100%;margin-right:0}
   th:first-child{min-width:196px;width:196px;padding:0 4px 0 8px}
   .who .ico{width:28px}
@@ -240,8 +249,9 @@ const norm=t=>(t||"").trim().toLocaleLowerCase("fr");
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 /* ───────────── Modèle ───────────── */
-const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null,companies:null,capInt:true,sub:true});
-const freshDoc=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},projects:[],companies:[],people:[],assignments:[]});
+const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null,companies:null,categories:null,capInt:true,sub:true});
+const starterCats=()=>[["Engagé",5],["Probable",0],["Possible",3]].map(([name,color])=>({id:uid(),name,color}));
+const freshDoc=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},categories:starterCats(),projects:[],companies:[],people:[],assignments:[]});
 let doc=freshDoc(), ui={tab:"chart",project:null,open:new Set()};
 
 function cleanLoad(o){const r={};if(o&&typeof o==="object")for(const k in o){const v=Number(o[k]);if(mi(k)!=null&&isFinite(v)&&v>=0)r[k]=v;}return r;}
@@ -253,10 +263,13 @@ function normalize(d){
   o.settings.unit=S.unit==="jh"?"jh":"etp";
   o.settings.days=S.days>0&&S.days<=31?+S.days:18;
   o.settings.window={follow:W.follow!==false,offset:Math.trunc(W.offset)||0,start:mi(W.start)!=null?W.start:mk(nowM()),length:Math.min(60,Math.max(1,Math.trunc(W.length)||12))};
-  const v=Object.assign(freshView(),S.view||{});for(const k of["projects","roles","people","companies"])if(!Array.isArray(v[k]))v[k]=null;
+  const v=Object.assign(freshView(),S.view||{});for(const k of["projects","roles","people","companies","categories"])if(!Array.isArray(v[k]))v[k]=null;
   if(!MEASURES[v.measure])v.measure="need";if(!MEASURES[v.measure].by.includes(v.by))v.by="project";
   o.settings.view=v;
-  o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),color:Number.isInteger(p.color)&&p.color>=0&&p.color<NC?p.color:i%NC,
+  /* Fichier antérieur aux catégories : on garde la liste de départ, les projets restent sans catégorie. */
+  if(Array.isArray(d.categories))o.categories=d.categories.map((c,i)=>({id:id(c.id),name:String(c.name||""),color:Number.isInteger(c.color)&&c.color>=0&&c.color<NC?c.color:i%NC}));
+  const G=new Set(o.categories.map(c=>c.id));
+  o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),categoryId:G.has(p.categoryId)?p.categoryId:null,color:Number.isInteger(p.color)&&p.color>=0&&p.color<NC?p.color:i%NC,
     roles:(Array.isArray(p.roles)?p.roles:[]).map(r=>({id:id(r.id),name:String(r.name||""),load:cleanLoad(r.load)}))}));
   o.companies=(Array.isArray(d.companies)?d.companies:[]).map(c=>({id:id(c.id),name:String(c.name||"")}));
   const C=new Set(o.companies.map(c=>c.id));
@@ -271,6 +284,7 @@ const busy=(pid,k)=>{let t=0;for(const a of doc.assignments)if(a.personId===pid)
 const inside=(p,i)=>(!p.from||i>=mi(p.from))&&(!p.to||i<=mi(p.to));
 const avail=(p,i)=>inside(p,i)?(p.avail[mk(i)]??p.capacity):0;
 const roleInfo=rid=>{for(const p of doc.projects)for(const r of p.roles)if(r.id===rid)return{p,r};};
+const category=id=>doc.categories.find(c=>c.id===id);
 const company=id=>doc.companies.find(c=>c.id===id);
 const ext=p=>!!p.companyId;
 const soc=p=>p.companyId?nm(company(p.companyId)):"";
@@ -302,7 +316,7 @@ function doUndo(){if(!undo.length)return;const w=doc.settings;doc=JSON.parse(und
 let handle=null,lastMod=0,fileName=null,savedAt=null,conflict=false,saveErr=null,saving=false,again=false,timer;
 const canFS="showSaveFilePicker" in window;
 const TYPES=[{description:"Plan de charge",accept:{"application/json":[".json"]}}];
-const serialize=()=>JSON.stringify({format:"plan-de-charge",version:2,savedAt:new Date().toISOString(),...doc},null,1);
+const serialize=()=>JSON.stringify({format:"plan-de-charge",version:3,savedAt:new Date().toISOString(),...doc},null,1);
 function idb(mode,fn){return new Promise((ok,ko)=>{let r;try{r=indexedDB.open("plan-de-charge",1);}catch(e){return ko(e);}
   r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onerror=()=>ko(r.error);
   r.onsuccess=()=>{const q=fn(r.result.transaction("kv",mode).objectStore("kv"));q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error);};});}
@@ -347,7 +361,7 @@ async function save(){
 }
 function download(name,blob){const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
 function adopt(d,o={}){doc=d;handle=o.handle||null;fileName=o.name||null;lastMod=o.mod||0;dirty=!!o.dirty;conflict=false;saveErr=null;savedAt=null;undo=[];$("bUndo").disabled=true;ui.project=null;ui.open.clear();banner();saveDraft();render();status();}
-function parseDoc(t){let d;try{d=JSON.parse(t);}catch(e){throw new Error("format");}if(d&&d.version>2)throw new Error("version");return normalize(d);}
+function parseDoc(t){let d;try{d=JSON.parse(t);}catch(e){throw new Error("format");}if(d&&d.version>3)throw new Error("version");return normalize(d);}
 async function loadHandle(H){const f=await H.getFile();adopt(parseDoc(await f.text()),{handle:H,name:H.name,mod:f.lastModified});remember(H);}
 async function okToLeave(){return !dirty||(handle&&!saveErr&&!conflict)||await ask("Abandonner les modifications ?","Les dernières modifications ne sont pas enregistrées dans un fichier. Elles seront perdues.","Abandonner",true);}
 const badFile=e=>toast(e&&e.message==="version"?"Ce fichier vient d'une version plus récente de l'outil":"Ce fichier n'est pas un plan de charge lisible");
@@ -452,22 +466,53 @@ const btnDel=(t,f)=>h("button",{class:"btn bare del ico",title:t,"aria-label":t,
 /* ───────────── Vue Projets ───────────── */
 function addProject(name){
   const used=Array(NC).fill(0);doc.projects.forEach(p=>used[p.color]++);
-  const p={id:uid(),name,color:used.indexOf(Math.min(...used)),roles:[]};ui.project=p.id;ui.tab="projects";edit(()=>doc.projects.push(p),true);
+  const p={id:uid(),name,categoryId:null,color:used.indexOf(Math.min(...used)),roles:[]};ui.project=p.id;ui.tab="projects";edit(()=>doc.projects.push(p),true);
   setTimeout(()=>$("newRole")?.focus());
 }
 const addForm=(id,label,btn,fn,list)=>h("form",{class:"row",onsubmit:e=>{e.preventDefault();const i=e.target.elements[0],v=i.value.trim();if(!v)return i.focus();fn(v);}},
   h("input",{class:"in",id,"aria-label":label,placeholder:label,list,autocomplete:"off",style:"width:190px"}),h("button",{class:"btn"},btn));
+/* Poignée de déplacement : glisser à la souris ou au doigt, ou flèches du clavier. arr est réordonné à la fin du geste. */
+function grip(arr,o){
+  const b=h("button",{class:"grip",id:"mv-"+o.id,title:"Glisser pour déplacer, ou flèches haut et bas","aria-label":`Déplacer ${nm(o)}`},
+    s("svg",{width:10,height:16,viewBox:"0 0 10 16",fill:"currentColor"},[2,8].flatMap(x=>[3,8,13].map(y=>s("circle",{cx:x,cy:y,r:1.5})))));
+  b.onkeydown=e=>{const d={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];if(!d)return;e.preventDefault();const i=arr().indexOf(o),j=i+d;if(j<0||j>=arr().length)return;edit(()=>{arr().splice(i,1);arr().splice(j,0,o);},true);};
+  b.onpointerdown=e=>{
+    if(e.button)return;e.preventDefault();b.focus();b.setPointerCapture(e.pointerId);
+    const it=b.closest("[data-id]"),box=it.parentNode,hor=getComputedStyle(box).flexDirection==="row",start=[...box.children].indexOf(it);it.classList.add("moving");
+    const mid=x=>{const q=x.getBoundingClientRect();return hor?q.left+q.width/2:q.top+q.height/2;};
+    /* On déplace les voisins autour de l'élément saisi, qui garde ainsi le pointeur. */
+    b.onpointermove=m=>{const c=hor?m.clientX:m.clientY;let x;while((x=it.previousElementSibling)&&c<mid(x))it.after(x);while((x=it.nextElementSibling)&&c>mid(x))it.before(x);};
+    const end=()=>{b.onpointermove=b.onpointerup=b.onpointercancel=null;it.classList.remove("moving");if([...box.children].indexOf(it)===start)return;
+      const ids=[...box.children].map(x=>x.dataset.id);edit(()=>arr().sort((x,y)=>ids.indexOf(x.id)-ids.indexOf(y.id)),true);};
+    b.onpointerup=end;b.onpointercancel=end;};
+  return b;}
+function addCategory(name){const used=Array(NC).fill(0);doc.categories.forEach(c=>used[c.color]++);const c={id:uid(),name,color:used.indexOf(Math.min(...used))};doc.categories.push(c);return c;}
+const palette=(o,label)=>h("div",{class:"colors",role:"group","aria-label":label},Array.from({length:NC},(_,c)=>h("button",{"aria-label":`Couleur ${c+1}`,"aria-pressed":String(c===o.color),style:`background:var(--s${c})`,onclick:()=>edit(()=>o.color=c,true)})));
+function catPanel(){
+  if(ui.cats==null)ui.cats=innerWidth>820;
+  return h("details",{class:"cats",open:ui.cats,ontoggle:e=>ui.cats=e.target.open},h("summary",null,"Catégories de projets"),
+    h("div",{class:"clist"},doc.categories.map(c=>h("div",{class:"cat","data-id":c.id},grip(()=>doc.categories,c),
+      h("details",{class:"pop"},h("summary",{"aria-label":`Couleur de ${nm(c)}`,title:"Changer la couleur"},h("i",{class:"sw",style:`background:var(--s${c.color})`})),h("div",null,palette(c,`Couleur de ${nm(c)}`))),
+      textField(()=>c.name,v=>c.name=v,{class:"in ghost","aria-label":"Nom de la catégorie"}),
+      btnDel(`Supprimer la catégorie ${nm(c)}`,()=>{const k=doc.projects.filter(p=>p.categoryId===c.id).length;edit(()=>{doc.categories.splice(doc.categories.indexOf(c),1);doc.projects.forEach(p=>{if(p.categoryId===c.id)p.categoryId=null;});},true);removed(`Catégorie ${nm(c)} supprimée${k?`, ${k} projet${k>1?"s":""} sans catégorie`:""}`);})))),
+    addForm("newCat","Nom de la catégorie","Ajouter",v=>edit(()=>addCategory(v),true)));
+}
+function catSelect(p){
+  const e=h("select",{id:"cat-"+p.id,style:"font-size:15px;color:var(--ink)",onchange:()=>{if(e.value!=="+")return edit(()=>p.categoryId=e.value||null,true);e.value=p.categoryId||"";
+      const i=h("input",{class:"in",autocomplete:"off"});dialog("Nouvelle catégorie",h("label",{class:"f"},"Nom de la catégorie",i),"Ajouter",()=>{const v=i.value.trim();if(!v){i.focus();return false;}edit(()=>p.categoryId=addCategory(v).id,true);});}},
+    h("option",{value:""},"Sans catégorie"),doc.categories.map(c=>h("option",{value:c.id},nm(c))),h("option",{value:"+"},"Nouvelle catégorie…"));
+  e.value=p.categoryId||"";return h("label",{class:"row small muted"},"Catégorie",e);}
 function viewProjects(){
   if(!doc.projects.length)return h("div",{class:"empty"},h("h2",null,"Aucun projet"),h("p",{class:"muted"},"Un projet contient des rôles. Chaque rôle porte un besoin mensuel, couvert par les personnes affectées."),addForm("newProject","Nom du projet","Ajouter le projet",addProject));
   const p=doc.projects.find(x=>x.id===ui.project)||doc.projects[0];ui.project=p.id;
   const ms=months();
   const list=h("div",null,h("div",{class:"plist"},doc.projects.map(q=>{
-    const sw=h("i",{class:"sw"}),n=h("div",{class:"nm"}),d=h("div",{class:"small muted"});
-    bind(()=>{sw.style.background=`var(--s${q.color})`;n.textContent=nm(q);
+    const sw=h("i",{class:"sw"}),n=h("div",{class:"nm"}),d=h("div",{class:"small muted"}),ca=h("div",{class:"small muted"});
+    bind(()=>{const c=category(q.categoryId);ca.textContent=c?nm(c):"";ca.hidden=!c;sw.style.background=`var(--s${q.color})`;n.textContent=nm(q);
       const a=agg(months().map(i=>q.roles.reduce((t,r)=>t+need(r,mk(i)),0))),g=agg(months().map(i=>q.roles.reduce((t,r)=>t+Math.max(0,need(r,mk(i))-asg(r.id,mk(i))),0)));
       d.textContent=`${jh()?"":"Moy. "}${fmt(a)} ${unit()}${g>EPS?`, ${fmt(g)} à pourvoir`:a>EPS?", couvert":""}`;});
-    return h("button",{class:"p","aria-current":String(q===p),onclick:()=>{ui.project=q.id;render();}},sw,h("div",null,n,d));})),
-    h("div",{style:"margin-top:12px"},addForm("newProject","Nom du projet","Ajouter",addProject)));
+    return h("div",{class:"pi","data-id":q.id},doc.projects.length>1&&grip(()=>doc.projects,q),h("button",{class:"p","aria-current":String(q===p),onclick:()=>{ui.project=q.id;render();}},sw,h("div",null,n,ca,d)));})),
+    h("div",{style:"margin-top:12px"},addForm("newProject","Nom du projet","Ajouter",addProject)),catPanel());
   const sums=(f,cls)=>{const td=ms.map(()=>h("td")),t=h("td",{class:"tot"});bind(()=>{const v=ms.map(i=>f(mk(i)));v.forEach((x,j)=>{td[j].textContent=x>EPS?fmt(x*K()):"";});t.textContent=fmt(agg(v));});return[...td,t];};
   const avgCell=f=>{const t=h("td",{class:"tot"});bind(()=>t.textContent=fmt(agg(ms.map(i=>f(mk(i))))));return t;};
   const gapRow=r=>{const td=ms.map(()=>h("td")),t=h("td",{class:"tot"});
@@ -497,7 +542,7 @@ function viewProjects(){
       gapRow(r));});
   const det=h("div",{class:"panel"},
     h("div",{class:"row",style:"margin-bottom:12px"},textField(()=>p.name,v=>p.name=v,{class:"in ghost title","aria-label":"Nom du projet"}),
-      h("div",{class:"colors",role:"group","aria-label":"Couleur du projet"},Array.from({length:NC},(_,c)=>h("button",{"aria-label":`Couleur ${c+1}`,"aria-pressed":String(c===p.color),style:`background:var(--s${c})`,onclick:()=>edit(()=>p.color=c,true)}))),
+      catSelect(p),palette(p,"Couleur du projet"),
       h("button",{class:"btn bare del",onclick:()=>{const ids=new Set(p.roles.map(r=>r.id));edit(()=>{doc.projects.splice(doc.projects.indexOf(p),1);doc.assignments=doc.assignments.filter(a=>!ids.has(a.roleId));},true);removed(`Projet ${nm(p)} supprimé`);}},"Supprimer le projet")),
     h("div",{class:"row",style:"margin-bottom:14px"},addForm("newRole","Nom du rôle","Ajouter un rôle",v=>{const r={id:uid(),name:v,load:{}};edit(()=>p.roles.push(r),true);setTimeout(()=>{[...document.querySelectorAll("tr.need")].map(x=>x.querySelector(".cell")).filter(Boolean).pop()?.focus();});},"roleNames"),
       h("span",{class:"small muted"},`Valeurs en ${jh()?"jours·homme":"ETP"} par mois`)),
@@ -575,8 +620,8 @@ function viewPeople(){
 }
 
 /* ───────────── Vue Plan de charge ───────────── */
-const MEASURES={need:{t:"Besoin",by:["project","role","cover"]},asg:{t:"Affecté",by:["project","role","person","origin","company"]},gap:{t:"Reste à pourvoir",by:["project","role"]}};
-const BY={project:"projet",role:"rôle",person:"personne",origin:"origine",company:"société",cover:"couverture"};
+const MEASURES={need:{t:"Besoin",by:["project","category","role","cover"]},asg:{t:"Affecté",by:["project","category","role","person","origin","company"]},gap:{t:"Reste à pourvoir",by:["project","category","role"]}};
+const BY={project:"projet",category:"catégorie",role:"rôle",person:"personne",origin:"origine",company:"société",cover:"couverture"};
 const V=()=>doc.settings.view;
 function chartData(){
   const v=V(),ms=months(),on=(f,id)=>!f||f.includes(id);
@@ -584,7 +629,7 @@ function chartData(){
   const groups=[];for(const i of ms){const key=v.bucket==="quarter"?Math.floor(i/3):i;const g=groups[groups.length-1];if(g&&g.key===key)g.ms.push(i);else groups.push({key,ms:[i]});}
   for(const g of groups){const a=g.ms[0];g.long=v.bucket==="quarter"?`T${Math.floor(a%12/3)+1} ${Math.floor(a/12)}${g.ms.length<3?` (${g.ms.length} mois sur 3)`:""}`:mll(a);g.l1=v.bucket==="quarter"?"T"+(Math.floor(a%12/3)+1):MOIS[a%12];g.year=Math.floor(a/12);}
   const val=f=>groups.map(g=>agg(g.ms.map(f)));
-  const roles=doc.projects.filter(p=>on(v.projects,p.id)).flatMap(p=>p.roles.filter(r=>on(v.roles,norm(r.name))).map(r=>({p,r})));
+  const roles=doc.projects.filter(p=>on(v.projects,p.id)&&on(v.categories,p.categoryId||"none")).flatMap(p=>p.roles.filter(r=>on(v.roles,norm(r.name))).map(r=>({p,r})));
   const rn=[...roleNames().keys()],S=new Map();
   const add=(key,label,slot,f)=>{const x=S.get(key);if(x)x.fs.push(f);else S.set(key,{key,label,slot,fs:[f]});};
   const asgF=(rid,k)=>doc.assignments.reduce((t,a)=>a.roleId===rid&&pOk(person(a.personId))?t+(a.load[k]||0):t,0);
@@ -594,6 +639,9 @@ function chartData(){
     const part=(key,label,slot,f)=>{const ps=new Set(doc.people.filter(q=>pOk(q)&&f(q)).map(q=>q.id)),as=doc.assignments.filter(a=>ps.has(a.personId)&&ids0.has(a.roleId));add(key,label,slot,i=>as.reduce((t,a)=>t+(a.load[mk(i)]||0),0));};
     part("int","Interne",0,q=>!ext(q));
     if(v.by==="origin")part("ext","Sous-traitance",2,ext);else doc.companies.forEach((c,j)=>part(c.id,nm(c),j+1,q=>q.companyId===c.id));
+  }else if(v.by==="category"){
+    /* Ordre de la liste des catégories : la première est en bas des barres. */
+    for(const c of[...doc.categories,null])for(const{p,r}of roles)if((p.categoryId||null)===(c?c.id:null))add(c?c.id:"none",c?nm(c):"Sans catégorie",c?c.color:-1,fn(r));
   }else if(v.by==="person")doc.people.forEach((q,j)=>{if(pOk(q)){const as=doc.assignments.filter(a=>a.personId===q.id&&ids0.has(a.roleId));if(as.length)add(q.id,nm(q),j,i=>as.reduce((t,a)=>t+(a.load[mk(i)]||0),0));}});
   else for(const{p,r}of roles){
     if(v.by==="cover"){const cov=i=>Math.min(need(r,mk(i)),asg(r.id,mk(i))),sh=i=>{const a=asg(r.id,mk(i));return a?doc.assignments.reduce((t,x)=>x.roleId===r.id&&ext(person(x.personId))?t+(x.load[mk(i)]||0):t,0)/a:0;};
@@ -679,7 +727,7 @@ function tip(D,j,x,y){
 }
 const hideTip=()=>$("tip").style.display="none";
 function filterPop(name,items,key,disabled){
-  const v=V(),cur=disabled?null:v[key],lab=cur?`${name} : ${items.filter(i=>cur.includes(i[0])).length} sur ${items.length}`:`${name} : tous`.replace("s : tous",name==="Personnes"||name==="Origines"?"s : toutes":"s : tous");
+  const v=V(),cur=disabled?null:v[key],lab=cur?`${name} : ${items.filter(i=>cur.includes(i[0])).length} sur ${items.length}`:`${name} : tous`.replace("s : tous",name==="Personnes"||name==="Origines"||name==="Catégories"?"s : toutes":"s : tous");
   const set=a=>{v[key]=a&&items.every(i=>a.includes(i[0]))?null:a;touchView();ui.pop=key;render();};
   if(disabled)return h("button",{class:"btn",disabled:true,title:"Filtre disponible avec la mesure « Affecté »"},lab);
   return h("details",{class:"pop",open:ui.pop===key,ontoggle:e=>{if(e.target.open)ui.pop=key;else if(ui.pop===key)ui.pop=null;}},h("summary",{class:"btn"},lab),h("div",null,
@@ -694,7 +742,7 @@ function viewChart(){
     h("p",{class:"muted"},"Ajouter un premier projet, ou rouvrir un fichier déjà enregistré. L'exemple montre à quoi ressemble un plan rempli."),
     addForm("newProject","Nom du projet","Ajouter le projet",addProject),
     h("div",{class:"row"},h("button",{class:"btn",onclick:openFile},"Ouvrir un fichier"),h("button",{class:"btn",onclick:()=>{adopt(example());toast("Exemple chargé. « Nouveau » repart d'un plan vide.");}},"Voir un exemple")));
-  const v=V(),byOk=k=>doc.companies.length||k!=="origin"&&k!=="company";if(!byOk(v.by))v.by="project";if(!doc.companies.length)v.companies=null;
+  const v=V(),byOk=k=>k==="category"?doc.categories.length:doc.companies.length||k!=="origin"&&k!=="company";if(!byOk(v.by))v.by="project";if(!doc.companies.length)v.companies=null;if(!doc.categories.length)v.categories=null;
   const D=chartData(),set=(k,x)=>{v[k]=x;touchView();render();};
   const ctl=h("div",{class:"ctl"},
     h("label",{class:"f"},"Mesure",sel(Object.entries(MEASURES).map(([k,m])=>[k,m.t]),v.measure,x=>{v.measure=x;if(!MEASURES[x].by.includes(v.by))v.by="project";touchView();render();},{id:"cMeasure"})),
@@ -702,7 +750,7 @@ function viewChart(){
     h("label",{class:"f"},"Barres",sel([["stack","Empilées"],["group","Côte à côte"]],v.layout,x=>set("layout",x),{id:"cLayout"})),
     h("label",{class:"f"},"Regrouper par",sel([["month","Mois"],["quarter","Trimestre"]],v.bucket,x=>set("bucket",x),{id:"cBucket"})),
     h("label",{class:"f"},"Unité",sel([["etp","ETP"],["jh","Jours·homme"]],doc.settings.unit,x=>{doc.settings.unit=x;touchView();render();},{id:"cUnit"})),
-    filterPop("Projets",doc.projects.map(p=>[p.id,nm(p)]),"projects"),filterPop("Rôles",[...roleNames()],"roles"),filterPop("Personnes",doc.people.map(p=>[p.id,nm(p)]),"people",v.measure!=="asg"),
+    filterPop("Projets",doc.projects.map(p=>[p.id,nm(p)]),"projects"),doc.categories.length?filterPop("Catégories",[...doc.categories.map(c=>[c.id,nm(c)]),["none","Sans catégorie"]],"categories"):null,filterPop("Rôles",[...roleNames()],"roles"),filterPop("Personnes",doc.people.map(p=>[p.id,nm(p)]),"people",v.measure!=="asg"),
     doc.companies.length?filterPop("Origines",[["int","Interne"],...doc.companies.map(c=>[c.id,nm(c)])],"companies",v.measure!=="asg"):null);
   const chk=(k,t,ok,why)=>h("label",{class:"c",title:ok?null:why},h("input",{type:"checkbox",checked:v[k]&&ok,disabled:!ok,onchange:e=>set(k,e.target.checked)}),t);
   const box=h("div",{class:"chart"});
@@ -807,7 +855,7 @@ function example(){
   const pp=(name,role,capacity=1,x={})=>{const p={id:uid(),companyId:null,name,role,capacity,from:null,to:null,avail:{},...x};d.people.push(p);return p;};
   const sa={id:uid(),name:"Société A"},sb={id:uid(),name:"Société B"};d.companies.push(sa,sb);
   const ana=pp("Anaïs B.","Chef de projet"),mar=pp("Marc D.","Architecte"),sof=pp("Sofia L.","Développeur C++"),hug=pp("Hugo P.","Développeur C++"),ines=pp("Inès R.","Développeur C++",.8,{companyId:sa.id}),tom=pp("Thomas V.","Testeur"),lea=pp("Léa M.","Testeur",1,{from:mk(n+2),companyId:sa.id}),eqb=pp("Équipe Société B","Développeur C++",2,{companyId:sb.id});
-  const pr=(name,color,roles)=>{const p={id:uid(),name,color,roles:[]};d.projects.push(p);for(const[rn,load,as]of roles){const r={id:uid(),name:rn,load};p.roles.push(r);for(const[q,l]of as)d.assignments.push({id:uid(),personId:q.id,roleId:r.id,load:l});}};
+  const pr=(name,color,roles)=>{const p={id:uid(),name,categoryId:d.categories[[0,1,2,0][color]].id,color,roles:[]};d.projects.push(p);for(const[rn,load,as]of roles){const r={id:uid(),name:rn,load};p.roles.push(r);for(const[q,l]of as)d.assignments.push({id:uid(),personId:q.id,roleId:r.id,load:l});}};
   pr("Refonte IHM",0,[["Chef de projet",L(0,rep(.5,10)),[[ana,L(0,rep(.5,10))]]],["Développeur C++",L(0,[1,2,2,2,2,2,1.5,1,1,.5]),[[sof,L(0,rep(1,9))],[hug,L(1,[1,1,1,1,.5])]]],["Testeur",L(2,[.5,.5,1,1,1,1,.5,.5]),[[tom,L(2,[.5,.5,1,1,1,1,.5,.5])]]]]);
   pr("Passerelle temps réel",1,[["Architecte",L(0,[.5,.5,.5,.3,.2,.2]),[[mar,L(0,[.5,.5,.5,.3,.2,.2])]]],["Développeur C++",L(0,[1,1,1.5,1.5,1.5,1,1]),[[ines,L(0,rep(.8,7))],[hug,L(0,[1,.2,.2,.2])]]],["Testeur",L(1,[.3,.5,.5,.5,.5,.5]),[[tom,L(1,[.3,.5,.5,.5])]]]]);
   pr("Plateforme d'essais",2,[["Chef de projet",L(3,rep(.3,9)),[[ana,L(3,rep(.3,9))]]],["Architecte",L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3]),[[mar,L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3])]]],["Développeur C++",L(4,[1,1,2,2,2,2,1.5,1]),[[hug,L(6,[1,1,1,1,1,1])],[eqb,L(5,[.5,1,1,1,1,.5])]]]]);
