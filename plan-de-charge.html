@@ -750,7 +750,7 @@ function chartData(){
   const subOn=v.sub&&doc.people.some(ext);
   return{groups,series,full,
     sub:subOn?groups.map(g=>g.ms.reduce((t,i)=>t+heads(i),0)/g.ms.length):null,subY:subOn?val(heads):null,total,capOk,cmpOk,hasInt:capI,
-    capInt:capOk&&v.capInt&&capI?val(i=>capP.reduce((t,q)=>ext(q)?t:t+avail(q,i),0)):null,
+    capInt:capOk&&v.capInt&&(capI||v.intOnly&&doc.people.length)?val(i=>capP.reduce((t,q)=>ext(q)?t:t+avail(q,i),0)):null,
     cap:capOk&&v.cap&&doc.people.length?val(i=>capP.reduce((t,q)=>t+avail(q,i),0)):null,
     cmp:cmpOk&&v.cmp?val(i=>roles.reduce((t,{r})=>t+(v.measure==="need"?asg(r.id,mk(i)):need(r,mk(i))),0)):null,
     cmpName:v.measure==="need"?"Affecté":"Besoin"};
@@ -954,12 +954,12 @@ function diffPlans(ida,idb){
 }
 /* Indicateurs d'un plan sur la fenêtre affichée */
 const planStats=id=>withPlan(id,()=>{
-  const ms=months(),rs=doc.projects.flatMap(p=>p.roles),nd=ms.map(i=>rs.reduce((t,r)=>t+need(r,mk(i)),0)),cap=ms.map(i=>doc.people.reduce((t,q)=>t+avail(q,i),0)),pk=Math.max(0,...nd);
+  const ms=months(),rs=doc.projects.flatMap(p=>p.roles),nd=ms.map(i=>rs.reduce((t,r)=>t+need(r,mk(i)),0)),cap=ms.map(i=>doc.people.reduce((t,q)=>ext(q)?t:t+avail(q,i),0)),pk=Math.max(0,...nd);
   return{peak:pk*K(),at:pk>EPS?ms[nd.indexOf(pk)]:null,over:nd.filter((v,j)=>v>cap[j]+EPS).length,gap:agg(ms.map(i=>rs.reduce((t,r)=>t+Math.max(0,need(r,mk(i))-asg(r.id,mk(i))),0))),busy:doc.people.filter(q=>ms.some(i=>busy(q.id,mk(i))>avail(q,i)+EPS)).length};});
 function drawCompare(A,B,na,nb,title,width,exp){
   const C=Object.fromEntries(["--surface","--ink","--muted","--line","--axis","--s6","--s0","--s7"].map(k=>[k,css(k)]));
-  const n=A.groups.length,L=46,R=92,T=exp?84:22,PH=exp?340:280,X=46,DT=26,DH=92,w0=Math.max(width,L+R+n*36),slot=(w0-L-R)/n,H=T+PH+X+DT+DH+8;
-  const all=[...A.total,...B.total,...(A.cap||[0]),.5],mx=Math.max(...all)*1.04,st=niceStep(mx),top=Math.ceil(mx/st)*st,Y=v=>T+PH-v/top*PH;
+  const n=A.groups.length,L=46,R=112,T=exp?84:22,PH=exp?340:280,X=46,DT=26,DH=92,w0=Math.max(width,L+R+n*36),slot=(w0-L-R)/n,H=T+PH+X+DT+DH+8;
+  const all=[...A.total,...B.total,...(A.capInt||[0]),.5],mx=Math.max(...all)*1.04,st=niceStep(mx),top=Math.ceil(mx/st)*st,Y=v=>T+PH-v/top*PH;
   const g=s("svg",{xmlns:SVGNS,width:w0,height:H,viewBox:`0 0 ${w0} ${H}`,"font-family":"Segoe UI, system-ui, -apple-system, sans-serif","font-size":12,role:exp?null:"group","aria-label":title});
   const tx=(x,y,t,p)=>s("text",{x,y,fill:C["--muted"],...p},t);
   if(exp){g.append(s("rect",{width:w0,height:H,fill:C["--surface"]}),tx(16,26,title,{fill:C["--ink"],"font-size":17,"font-weight":600}),tx(16,44,unit()),
@@ -968,7 +968,7 @@ function drawCompare(A,B,na,nb,title,width,exp){
   const d=B.total.map((v,j)=>v-A.total[j]),dm=Math.max(...d.map(Math.abs),EPS*2),y0=T+PH+X+DT+DH/2,ds=(DH/2-16)/dm,bw=Math.min(38,slot*.62);
   g.append(tx(exp?16:L,T+PH+X+14,`Écart (${unit()})`),s("line",{x1:L,x2:w0-R,y1:y0,y2:y0,stroke:C["--axis"]}));
   A.groups.forEach((gr,j)=>{const cx=L+slot*(j+.5),cur=gr.ms.includes(nowM());
-    const show=(x,y)=>tipRows(gr.long,[[B.total[j],nb,"--s6"],[A.total[j],na,"--ink"],null,[d[j],"Écart",null,1],...(A.cap?[[A.cap[j],"Capacité"]]:[])],x,y);
+    const show=(x,y)=>tipRows(gr.long,[[B.total[j],nb,"--s6"],[A.total[j],na,"--ink"],null,[d[j],"Écart",null,1],...(A.capInt?[[A.capInt[j],"Capacité interne"]]:[])],x,y);
     const b=s("g",exp?null:{class:"band",tabindex:0,role:"img","aria-label":`${gr.long} : ${nb} ${fmt(B.total[j])}, ${na} ${fmt(A.total[j])} ${unit()}`,onpointermove:e=>show(e.clientX,e.clientY),onpointerdown:e=>show(e.clientX,e.clientY),onpointerleave:hideTip,onblur:hideTip,onfocus:e=>{const r=e.currentTarget.getBoundingClientRect();show(r.right,r.top+60);}});
     if(!exp)b.append(s("rect",{class:"hit",x:L+slot*j,y:T,width:slot,height:H-T-4}));
     const hh=T+PH-Y(B.total[j]);if(hh>0)b.append(s("path",{d:roundTop(cx-bw/2,Y(B.total[j]),bw,hh,4),fill:C["--s6"]}));
@@ -976,7 +976,7 @@ function drawCompare(A,B,na,nb,title,width,exp){
     b.append(tx(cx,T+PH+17,gr.l1,{"text-anchor":"middle",fill:C[cur?"--ink":"--muted"],"font-weight":cur?700:400}));
     if(!j||gr.year!==A.groups[j-1].year)b.append(tx(cx,T+PH+33,String(gr.year),{"text-anchor":"middle"}));
     g.append(b);});
-  if(A.cap){g.append(s("path",{d:A.cap.map((c,j)=>`${j?"L":"M"}${L+slot*j} ${Y(c)}H${L+slot*(j+1)}`).join(""),fill:"none",stroke:C["--muted"],"stroke-width":1.5,"stroke-dasharray":"6 4","pointer-events":"none"}),tx(w0-R+6,Y(A.cap[n-1])+4,`Capacité ${nf1.format(A.cap[n-1])}`));}
+  if(A.capInt){g.append(s("path",{d:A.capInt.map((c,j)=>`${j?"L":"M"}${L+slot*j} ${Y(c)}H${L+slot*(j+1)}`).join(""),fill:"none",stroke:C["--muted"],"stroke-width":2,"stroke-dasharray":"2 4","pointer-events":"none"}),tx(w0-R+6,Y(A.capInt[n-1])+4,`Cap. interne ${nf1.format(A.capInt[n-1])}`));}
   const pt=A.total.map((c,j)=>[L+slot*(j+.5),Y(c)]),ln=pt.map((p,j)=>(j?"L":"M")+p.join(" ")).join("");
   for(const[c,w]of[["--surface",5],["--ink",2]])g.append(s("path",{d:ln,fill:"none",stroke:C[c],"stroke-width":w,"stroke-linejoin":"round","pointer-events":"none"}));
   g.append(...pt.map(p=>s("circle",{cx:p[0],cy:p[1],r:4,fill:C["--ink"],stroke:C["--surface"],"stroke-width":2,"pointer-events":"none"})));
@@ -991,10 +991,10 @@ function viewCompare(){
   const c=ui.cmp||(ui.cmp=cmpDefaults());
   if(!planOf(c.a))c.a=doc.plans[0].id;if(!planOf(c.b)||c.b===c.a)c.b=doc.active!==c.a?doc.active:doc.plans.find(p=>p.id!==c.a).id;
   if(c.by==="category"&&!doc.categories.length||(c.by==="origin"||c.by==="company")&&!doc.companies.length||!MEASURES[c.measure].by.includes(c.by))c.by="project";
-  const view={...freshView(),measure:c.measure,by:c.by,bucket:c.bucket,cmp:false,sub:false,capInt:false};
+  const view={...freshView(),measure:c.measure,by:c.by,bucket:c.bucket,cmp:false,sub:false,cap:false,capInt:true,intOnly:true};
   const inView=(id,f)=>{const o=doc.settings.view;doc.settings.view=view;try{return withPlan(id,f);}finally{doc.settings.view=o;}};
   const A=inView(c.a,chartData),B=inView(c.b,chartData),na=planName(c.a),nb=planName(c.b);
-  A.max=B.max=Math.max(...A.total,...B.total,...(A.cap||[0]));
+  A.max=B.max=Math.max(...A.total,...B.total,...(A.capInt||[0]));
   const set=(k,v)=>{c[k]=v;render();},pick=(k,o)=>sel(doc.plans.map(p=>[p.id,planName(p.id)]),c[k],v=>{if(v===c[o])c[o]=c[k];set(k,v);},{id:"k"+k,style:"max-width:260px"});
   const ctl=h("div",{class:"ctl"},h("label",{class:"f"},"Partir de",pick("a","b")),h("label",{class:"f"},"Comparer avec",pick("b","a")),
     h("label",{class:"f"},"Mesure",sel(Object.entries(MEASURES).map(([k,m])=>[k,m.t]),c.measure,v=>set("measure",v),{id:"kM"})),
@@ -1003,7 +1003,7 @@ function viewCompare(){
   const a0=wStart(),per=`${ml(a0)} à ${ml(a0+W().length-1)}`,title=`${MEASURES[c.measure].t} : ${nb} et ${na}, ${per}`;
   const sa=planStats(c.a),sb=planStats(c.b),u=unit(),pk=x=>x.at==null?"0":`${fmt(x.peak)} ${u}, ${ml(x.at)}`,line=(t,f)=>h("tr",null,h("th",null,t),h("td",null,f(sa)),h("td",null,f(sb)));
   const sum=h("div",{class:"panel",style:"padding-top:0;margin-bottom:16px"},h("div",{class:"scroll",style:"border-top:0"},h("table",{class:"sum"},h("thead",null,h("tr",null,h("th",null,per),h("th",null,na),h("th",null,nb))),h("tbody",null,
-    line("Pic de besoin",pk),line("Mois où le besoin dépasse la capacité",x=>String(x.over)),line(jh()?"Reste à pourvoir":"Reste à pourvoir, en moyenne",x=>`${fmt(x.gap)} ${u}`),line("Personnes en surcharge",x=>String(x.busy))))));
+    line("Pic de besoin",pk),line("Mois où le besoin dépasse la capacité interne",x=>String(x.over)),line(jh()?"Reste à pourvoir":"Reste à pourvoir, en moyenne",x=>`${fmt(x.gap)} ${u}`),line("Personnes en surcharge",x=>String(x.busy))))));
   const box=h("div",{class:"chart"}),b1=h("div",{class:"chart"}),b2=h("div",{class:"chart"});
   chartDraw=()=>{const dr=(e,f)=>{const w=e.clientWidth;if(w&&e._w!==w){e._w=w;e.replaceChildren(f(w-2));}};
     dr(box,w=>drawCompare(A,B,na,nb,title,w));dr(b1,w=>inView(c.a,()=>drawChart(A,w)));dr(b2,w=>inView(c.b,()=>drawChart(B,w)));};
@@ -1011,7 +1011,7 @@ function viewCompare(){
   const byOk=k=>k==="category"?doc.categories.length:doc.companies.length||k!=="origin"&&k!=="company";
   const df=diffPlans(c.a,c.b);
   return h("div",null,sum,h("div",{class:"panel"},ctl,h("h2",null,title),h("p",{class:"small muted"},jh()?`Jours·homme par ${c.bucket==="quarter"?"trimestre":"mois"}`:c.bucket==="quarter"?"ETP, moyenne du trimestre":"ETP"),box,
-      h("div",{class:"legend"},h("span",null,h("i",{class:"sw",style:"background:var(--s6)"}),nb),h("span",null,h("i",{class:"ln"}),na),A.cap&&h("span",null,h("i",{class:"ln d"}),"Capacité, commune aux deux")),
+      h("div",{class:"legend"},h("span",null,h("i",{class:"sw",style:"background:var(--s6)"}),nb),h("span",null,h("i",{class:"ln"}),na),A.capInt&&h("span",null,h("i",{class:"ln t"}),"Capacité interne, commune aux deux")),
       h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",onclick:()=>savePNG(drawCompare(A,B,na,nb,title,1280,true),"comparaison.png")},"Exporter l'image"))),
     h("div",{class:"panel",style:"margin-top:16px"},h("h3",null,`Ce qui change dans ${nb}`),df.length?h("ul",{class:"diff"},df.map(({p,txt})=>h("li",null,h("i",{class:"sw",style:`background:var(--s${p.color})`}),h("div",null,h("b",{style:"font-weight:600"},nm(p)),h("ul",null,txt.map(x=>h("li",{style:"display:block;border:0;padding:0"},x))))))):h("p",{class:"muted",style:"margin-top:8px"},"Les deux plans sont identiques.")),
     h("details",{class:"panel tbl",open:c.detail,ontoggle:e=>{c.detail=e.target.open;if(chartDraw)chartDraw();}},h("summary",null,"Détail des deux plans"),
