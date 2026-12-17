@@ -166,6 +166,7 @@ td.fic{background:var(--sunk);height:auto;text-align:left}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:20px;width:min(440px,92vw);box-shadow:var(--shadow)}
 dialog::backdrop{background:rgba(10,20,30,.4)}
 dialog form{display:flex;flex-direction:column;gap:14px}
+.note{background:var(--sunk);border-radius:6px;padding:10px 12px;font-size:14px;display:flex;flex-direction:column;gap:4px}
 dialog .end{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--page);border-radius:8px;padding:8px 10px 8px 16px;display:none;gap:12px;align-items:center;z-index:70;max-width:92vw}
 #toast.on{display:flex}
@@ -488,6 +489,54 @@ function grip(arr,o){
   return b;}
 function addCategory(name){const used=Array(NC).fill(0);doc.categories.forEach(c=>used[c.color]++);const c={id:uid(),name,color:used.indexOf(Math.min(...used))};doc.categories.push(c);return c;}
 const palette=(o,label)=>h("div",{class:"colors",role:"group","aria-label":label},Array.from({length:NC},(_,c)=>h("button",{"aria-label":`Couleur ${c+1}`,"aria-pressed":String(c===o.color),style:`background:var(--s${c})`,onclick:()=>edit(()=>o.color=c,true)})));
+/* Décalage d'un projet. from = premier mois déplacé, ou null pour tout le projet.
+   Ne modifie rien : renvoie les nouvelles charges et ce que le décalage provoque. */
+function shiftPlan(p,n,from,withAsg){
+  const ids=new Set(p.roles.map(r=>r.id)),as=doc.assignments.filter(a=>ids.has(a.roleId)),moved=withAsg?as:[];
+  const mv=l=>{const o={};for(const k in l){const i=mi(k);o[mk(from==null||i>=from?i+n:i)]=l[k];}return o;};
+  const span=ls=>{const ks=ls.flatMap(l=>Object.keys(l).filter(k=>l[k]>EPS).map(mi));return ks.length?[Math.min(...ks),Math.max(...ks)]:null;};
+  /* Avancer une partie du projet ne doit pas écraser des mois déjà remplis. */
+  let clash=null,any=false;
+  for(const l of[...p.roles.map(r=>r.load),...moved.map(a=>a.load)])for(const k in l){const i=mi(k);if(!(l[k]>EPS))continue;
+    if(from==null||i>=from)any=true;else if(n<0&&i>=from+n)clash=clash==null?i:Math.min(clash,i);}
+  const roles=p.roles.map(r=>[r,mv(r.load)]),asgs=moved.map(a=>[a,mv(a.load)]),M=new Map(asgs);
+  const over=[];
+  for(const q of new Set(moved.map(a=>person(a.personId)))){
+    const mine=doc.assignments.filter(a=>a.personId===q.id),ks=[...new Set(mine.flatMap(a=>Object.keys(M.get(a)||a.load)))].sort(),bad=[];
+    for(const k of ks){const b=mine.reduce((t,a)=>t+((M.get(a)||a.load)[k]||0),0);if(b>avail(q,mi(k))+EPS&&b>busy(q.id,k)+EPS)bad.push([mi(k),b-avail(q,mi(k))]);}
+    for(const x of ranges(bad))over.push({q,r:x});}
+  return{roles,asgs,any,clash,over,before:span(p.roles.map(r=>r.load)),after:span(roles.map(x=>x[1])),left:!withAsg&&as.some(a=>Object.values(a.load).some(v=>v>EPS))};
+}
+function shiftDialog(p){
+  const all=[...p.roles.map(r=>r.load),...doc.assignments.filter(a=>p.roles.some(r=>r.id===a.roleId)).map(a=>a.load)].flatMap(l=>Object.keys(l).filter(k=>l[k]>EPS).map(mi));
+  if(!all.length)return toast("Ce projet n'a pas encore de charge à décaler");
+  const now=nowM(),started=Math.min(...all)<now&&Math.max(...all)>=now;
+  let n=1,dir=1,part=started,from=now,asgOn=true;
+  const note=h("div",{class:"note","aria-live":"polite"});
+  const num=h("input",{class:"in num",type:"number",min:1,max:60,step:1,value:1,oninput:()=>{n=+num.value;show();}});
+  const fromF=h("div",{class:"f",style:"padding-left:24px"},monthField(()=>from,v=>{from=v;show();}));
+  const valid=()=>Number.isInteger(n)&&n>=1&&n<=60;
+  const plan=()=>shiftPlan(p,n*dir,part?from:null,asgOn);
+  const why=s=>!s.any?`Aucune charge à partir de ${mll(from)}.`:s.clash!=null?`Impossible : le projet a déjà de la charge en ${mll(s.clash)}, qui serait recouverte. Avancer de moins de mois, ou déplacer tout le projet.`:null;
+  const show=()=>{fromF.hidden=!part;
+    if(!valid())return note.replaceChildren("Saisir un nombre de mois entre 1 et 60.");
+    const s=plan(),w=why(s);if(w)return note.replaceChildren(h("span",{class:"bad"},w));
+    const sp=x=>x?rl({a:x[0],b:x[1]}):"aucun";
+    note.replaceChildren(h("span",null,"Besoin avant : ",sp(s.before)),h("b",{style:"font-weight:650"},"Besoin après : ",sp(s.after)),
+      ...s.over.slice(0,4).map(o=>h("span",{class:"bad"},`▲ Surcharge : ${nm(o.q)}, ${rl(o.r)}`)),s.over.length>4?h("span",{class:"bad"},`et ${s.over.length-4} autre${s.over.length>5?"s":""}`):"",
+      asgOn&&!s.over.length?h("span",{class:"good"},"Aucune nouvelle surcharge"):"",s.left?h("span",null,"Les personnes restent affectées aux mois actuels."):"");};
+  const radio=(v,t)=>h("label",{class:"c",style:"display:flex"},h("input",{type:"radio",name:"part",checked:part===v,onchange:()=>{part=v;show();}}),t);
+  show();
+  dialog(`Décaler ${nm(p)}`,[
+    h("div",{class:"row"},h("label",{class:"f"},"Nombre de mois",num),h("label",{class:"f"},"Sens",sel([["1","Plus tard"],["-1","Plus tôt"]],"1",v=>{dir=+v;show();}))),
+    h("div",null,radio(false,"Tout le projet"),radio(true,"Seulement à partir d'un mois"),fromF),
+    h("label",{class:"c"},h("input",{type:"checkbox",checked:true,onchange:e=>{asgOn=e.target.checked;show();}}),"Décaler aussi les personnes affectées"),note],"Décaler",()=>{
+      if(!valid()){num.focus();return false;}
+      const s=plan();if(why(s))return false;
+      edit(()=>{for(const[o,l]of[...s.roles,...s.asgs])o.load=l;},true);
+      removed(`${nm(p)} décalé de ${n} mois, ${dir>0?"plus tard":"plus tôt"}`);});
+  num.select();
+}
 function catPanel(){
   if(ui.cats==null)ui.cats=innerWidth>820;
   return h("details",{class:"cats",open:ui.cats,ontoggle:e=>ui.cats=e.target.open},h("summary",null,"Catégories de projets"),
@@ -543,6 +592,7 @@ function viewProjects(){
   const det=h("div",{class:"panel"},
     h("div",{class:"row",style:"margin-bottom:12px"},textField(()=>p.name,v=>p.name=v,{class:"in ghost title","aria-label":"Nom du projet"}),
       catSelect(p),palette(p,"Couleur du projet"),
+      h("button",{class:"btn",id:"shift-"+p.id,onclick:()=>shiftDialog(p)},"Décaler le projet"),
       h("button",{class:"btn bare del",onclick:()=>{const ids=new Set(p.roles.map(r=>r.id));edit(()=>{doc.projects.splice(doc.projects.indexOf(p),1);doc.assignments=doc.assignments.filter(a=>!ids.has(a.roleId));},true);removed(`Projet ${nm(p)} supprimé`);}},"Supprimer le projet")),
     h("div",{class:"row",style:"margin-bottom:14px"},addForm("newRole","Nom du rôle","Ajouter un rôle",v=>{const r={id:uid(),name:v,load:{}};edit(()=>p.roles.push(r),true);setTimeout(()=>{[...document.querySelectorAll("tr.need")].map(x=>x.querySelector(".cell")).filter(Boolean).pop()?.focus();});},"roleNames"),
       h("span",{class:"small muted"},`Valeurs en ${jh()?"jours·homme":"ETP"} par mois`)),
