@@ -60,7 +60,15 @@ header{background:var(--surface);padding:10px 20px 0}
 #status{font-size:13px;color:var(--muted)}
 #status:empty{display:none}
 #status.warn{color:var(--crit)}
-nav{display:flex;gap:4px;margin-top:8px}
+.navrow{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 16px;margin-top:8px}
+nav{display:flex;gap:4px;max-width:100%;overflow-x:auto}
+#planCtl{padding-bottom:6px} #planCtl select{max-width:240px}
+#scBar{display:none;background:color-mix(in srgb,var(--s6) 15%,var(--surface));border-top:3px solid var(--s6);padding:6px 20px;gap:4px 8px;align-items:center;flex-wrap:wrap}
+#scBar.on{display:flex}
+#scBar .btn.bare{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.sum th:first-child{min-width:150px;width:auto;white-space:normal} .sum td{min-width:104px;white-space:normal} .sum thead th{height:auto;padding-top:8px;padding-bottom:8px;white-space:normal;color:var(--ink);font-weight:600}
+.diff{list-style:none;margin:10px 0 0;padding:0} .diff li{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line);align-items:baseline} .diff .sw{position:relative;top:1px}
+.diff ul{margin:2px 0 0;padding:0;list-style:none;color:var(--muted);font-size:14px}
 nav button{border:0;background:none;padding:9px 12px;border-bottom:3px solid transparent;color:var(--muted);font-weight:600}
 nav button:first-child{margin-left:-12px}
 nav button:hover{color:var(--ink)}
@@ -176,7 +184,8 @@ details.tbl>summary{cursor:pointer;font-weight:650}
 details.tbl .scroll{margin-top:12px}
 
 @media (max-width:820px){
-  header,#win{padding-left:14px;padding-right:14px} main{padding:14px}
+  header,#win,#scBar{padding-left:14px;padding-right:14px} nav button{padding:9px 8px} nav button:first-child{margin-left:-8px}
+  #planCtl{width:100%;flex-wrap:nowrap} #planCtl select{flex:1;min-width:0;max-width:none} .sum th:first-child{min-width:110px} .sum td{min-width:88px} main{padding:14px}
   .two,.cols{grid-template-columns:minmax(0,1fr)}
   .plist{flex-direction:row;overflow-x:auto;padding-bottom:4px}
   .pi{flex:none} .plist button.p{max-width:210px;background:color-mix(in srgb,var(--surface) 60%,transparent)}
@@ -204,9 +213,10 @@ details.tbl .scroll{margin-top:12px}
     <button class="btn main" id="bSave" title="Ctrl+S">Enregistrer</button>
     <button class="btn" id="bSet">Réglages</button>
   </div>
-  <nav role="tablist" id="tabs"></nav>
+  <div class="navrow"><nav role="tablist" id="tabs"></nav><div class="row" id="planCtl"></div></div>
 </header>
 <div id="banner" role="alert"></div>
+<div id="scBar" role="status"></div>
 <section id="win" aria-label="Fenêtre de temps">
   <div class="row" id="winCtl"></div>
   <div id="ribbon"></div>
@@ -252,7 +262,12 @@ const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim
 /* ───────────── Modèle ───────────── */
 const freshView=()=>({measure:"need",by:"project",layout:"stack",bucket:"month",cap:true,cmp:true,vals:true,projects:null,roles:null,people:null,companies:null,categories:null,capInt:true,sub:true});
 const starterCats=()=>[["Engagé",5],["Probable",0],["Possible",3]].map(([name,color])=>({id:uid(),name,color}));
-const freshDoc=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},categories:starterCats(),projects:[],companies:[],people:[],assignments:[]});
+const today=()=>{const d=new Date();return mk(nowM())+"-"+String(d.getDate()).padStart(2,"0");};
+const frDate=t=>/^\d{4}-\d{2}-\d{2}$/.test(t||"")?t.split("-").reverse().join("/"):"";
+/* Plusieurs plans dans un document : plans[0] est la référence, les autres sont des scénarios.
+   projects et assignments portent le plan actif ; les autres plans sont rangés dans store. L'équipe et les catégories sont communes. */
+const freshDoc=()=>{const id=uid();return{plans:[{id,name:"",created:today()}],active:id,store:{},...freshBase()};};
+const freshBase=()=>({name:"Plan de charge",settings:{unit:"etp",days:18,window:{follow:true,offset:0,start:mk(nowM()),length:12},view:freshView()},categories:starterCats(),projects:[],companies:[],people:[],assignments:[]});
 let doc=freshDoc(), ui={tab:"chart",project:null,open:new Set()};
 
 function cleanLoad(o){const r={};if(o&&typeof o==="object")for(const k in o){const v=Number(o[k]);if(mi(k)!=null&&isFinite(v)&&v>=0)r[k]=v;}return r;}
@@ -270,12 +285,26 @@ function normalize(d){
   /* Fichier antérieur aux catégories : on garde la liste de départ, les projets restent sans catégorie. */
   if(Array.isArray(d.categories))o.categories=d.categories.map((c,i)=>({id:id(c.id),name:String(c.name||""),color:Number.isInteger(c.color)&&c.color>=0&&c.color<NC?c.color:i%NC}));
   const G=new Set(o.categories.map(c=>c.id));
-  o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),categoryId:G.has(p.categoryId)?p.categoryId:null,color:Number.isInteger(p.color)&&p.color>=0&&p.color<NC?p.color:i%NC,
-    roles:(Array.isArray(p.roles)?p.roles:[]).map(r=>({id:id(r.id),name:String(r.name||""),load:cleanLoad(r.load)}))}));
   o.companies=(Array.isArray(d.companies)?d.companies:[]).map(c=>({id:id(c.id),name:String(c.name||"")}));
   const C=new Set(o.companies.map(c=>c.id));
   o.people=d.people.map(p=>({id:id(p.id),companyId:C.has(p.companyId)?p.companyId:null,name:String(p.name||""),role:String(p.role||""),capacity:p.capacity>=0&&p.capacity!=null?+p.capacity:1,from:mi(p.from)!=null?p.from:null,to:mi(p.to)!=null?p.to:null,avail:cleanLoad(p.avail)}));
-  const R=new Set(o.projects.flatMap(p=>p.roles.map(r=>r.id))),P=new Set(o.people.map(p=>p.id));
+  Object.assign(o,normPlan(d,G,new Set(o.people.map(p=>p.id))));
+  if(Array.isArray(d.plans)&&d.plans.length){
+    const st=d.store&&typeof d.store==="object"?d.store:{},ps=new Set();
+    o.plans=d.plans.filter(x=>x&&typeof x.id==="string"&&x.id&&!ps.has(x.id)&&ps.add(x.id)).map(x=>({id:x.id,name:String(x.name||""),created:frDate(x.created)?x.created:today()}));
+    o.active=ps.has(d.active)?d.active:o.plans[0]?.id;
+    o.plans=o.plans.filter(x=>x.id===o.active||Object.hasOwn(st,x.id)&&Array.isArray(st[x.id]?.projects));
+    if(!o.plans.length){o.active=uid();o.plans=[{id:o.active,name:"",created:today()}];}
+    for(const x of o.plans)if(x.id!==o.active)o.store[x.id]=normPlan(st[x.id],G,new Set(o.people.map(p=>p.id)));
+  }
+  return o;
+}
+/* Projets et affectations d'un plan. Les identifiants sont volontairement les mêmes d'un scénario à l'autre : c'est ce qui permet de les comparer. */
+function normPlan(d,G,P){
+  const o={},seen=new Set(),id=x=>{let i=typeof x==="string"&&x&&!seen.has(x)?x:uid();seen.add(i);return i;};
+  o.projects=d.projects.map((p,i)=>({id:id(p.id),name:String(p.name||""),categoryId:G.has(p.categoryId)?p.categoryId:null,color:Number.isInteger(p.color)&&p.color>=0&&p.color<NC?p.color:i%NC,
+    roles:(Array.isArray(p.roles)?p.roles:[]).map(r=>({id:id(r.id),name:String(r.name||""),load:cleanLoad(r.load)}))}));
+  const R=new Set(o.projects.flatMap(p=>p.roles.map(r=>r.id)));
   o.assignments=(Array.isArray(d.assignments)?d.assignments:[]).filter(a=>a&&R.has(a.roleId)&&P.has(a.personId)).map(a=>({id:id(a.id),personId:a.personId,roleId:a.roleId,load:cleanLoad(a.load)}));
   return o;
 }
@@ -285,6 +314,13 @@ const busy=(pid,k)=>{let t=0;for(const a of doc.assignments)if(a.personId===pid)
 const inside=(p,i)=>(!p.from||i>=mi(p.from))&&(!p.to||i<=mi(p.to));
 const avail=(p,i)=>inside(p,i)?(p.avail[mk(i)]??p.capacity):0;
 const roleInfo=rid=>{for(const p of doc.projects)for(const r of p.roles)if(r.id===rid)return{p,r};};
+const planData=id=>id===doc.active?doc:doc.store[id];
+const planOf=id=>doc.plans.find(p=>p.id===id);
+const planName=id=>id===doc.plans[0].id?"Plan de référence":nm(planOf(id));
+const inScenario=()=>doc.active!==doc.plans[0].id;
+/* Calcule f comme si le plan demandé était le plan actif, sans rien modifier. */
+function withPlan(id,f){const d=planData(id),s=[doc.projects,doc.assignments,doc.active];doc.projects=d.projects;doc.assignments=d.assignments;doc.active=id;try{return f();}finally{[doc.projects,doc.assignments,doc.active]=s;}}
+const eachPlan=f=>{f(doc);Object.values(doc.store).forEach(f);};
 const category=id=>doc.categories.find(c=>c.id===id);
 const company=id=>doc.companies.find(c=>c.id===id);
 const ext=p=>!!p.companyId;
@@ -317,7 +353,7 @@ function doUndo(){if(!undo.length)return;const w=doc.settings;doc=JSON.parse(und
 let handle=null,lastMod=0,fileName=null,savedAt=null,conflict=false,saveErr=null,saving=false,again=false,timer;
 const canFS="showSaveFilePicker" in window;
 const TYPES=[{description:"Plan de charge",accept:{"application/json":[".json"]}}];
-const serialize=()=>JSON.stringify({format:"plan-de-charge",version:3,savedAt:new Date().toISOString(),...doc},null,1);
+const serialize=()=>JSON.stringify({format:"plan-de-charge",version:4,savedAt:new Date().toISOString(),...doc},null,1);
 function idb(mode,fn){return new Promise((ok,ko)=>{let r;try{r=indexedDB.open("plan-de-charge",1);}catch(e){return ko(e);}
   r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onerror=()=>ko(r.error);
   r.onsuccess=()=>{const q=fn(r.result.transaction("kv",mode).objectStore("kv"));q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error);};});}
@@ -362,7 +398,7 @@ async function save(){
 }
 function download(name,blob){const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
 function adopt(d,o={}){doc=d;handle=o.handle||null;fileName=o.name||null;lastMod=o.mod||0;dirty=!!o.dirty;conflict=false;saveErr=null;savedAt=null;undo=[];$("bUndo").disabled=true;ui.project=null;ui.open.clear();banner();saveDraft();render();status();}
-function parseDoc(t){let d;try{d=JSON.parse(t);}catch(e){throw new Error("format");}if(d&&d.version>3)throw new Error("version");return normalize(d);}
+function parseDoc(t){let d;try{d=JSON.parse(t);}catch(e){throw new Error("format");}if(d&&d.version>4)throw new Error("version");return normalize(d);}
 async function loadHandle(H){const f=await H.getFile();adopt(parseDoc(await f.text()),{handle:H,name:H.name,mod:f.lastModified});remember(H);}
 async function okToLeave(){return !dirty||(handle&&!saveErr&&!conflict)||await ask("Abandonner les modifications ?","Les dernières modifications ne sont pas enregistrées dans un fichier. Elles seront perdues.","Abandonner",true);}
 const badFile=e=>toast(e&&e.message==="version"?"Ce fichier vient d'une version plus récente de l'outil":"Ce fichier n'est pas un plan de charge lisible");
@@ -543,7 +579,7 @@ function catPanel(){
     h("div",{class:"clist"},doc.categories.map(c=>h("div",{class:"cat","data-id":c.id},grip(()=>doc.categories,c),
       h("details",{class:"pop"},h("summary",{"aria-label":`Couleur de ${nm(c)}`,title:"Changer la couleur"},h("i",{class:"sw",style:`background:var(--s${c.color})`})),h("div",null,palette(c,`Couleur de ${nm(c)}`))),
       textField(()=>c.name,v=>c.name=v,{class:"in ghost","aria-label":"Nom de la catégorie"}),
-      btnDel(`Supprimer la catégorie ${nm(c)}`,()=>{const k=doc.projects.filter(p=>p.categoryId===c.id).length;edit(()=>{doc.categories.splice(doc.categories.indexOf(c),1);doc.projects.forEach(p=>{if(p.categoryId===c.id)p.categoryId=null;});},true);removed(`Catégorie ${nm(c)} supprimée${k?`, ${k} projet${k>1?"s":""} sans catégorie`:""}`);})))),
+      btnDel(`Supprimer la catégorie ${nm(c)}`,()=>{const k=doc.projects.filter(p=>p.categoryId===c.id).length;edit(()=>{doc.categories.splice(doc.categories.indexOf(c),1);eachPlan(d=>d.projects.forEach(p=>{if(p.categoryId===c.id)p.categoryId=null;}));},true);removed(`Catégorie ${nm(c)} supprimée${k?`, ${k} projet${k>1?"s":""} sans catégorie`:""}`);})))),
     addForm("newCat","Nom de la catégorie","Ajouter",v=>edit(()=>addCategory(v),true)));
 }
 function catSelect(p){
@@ -641,7 +677,7 @@ function viewPeople(){
         h("label",{class:"f"},`Capacité (${unit()}/mois)`,capIn),
         h("div",{class:"f"},"Arrivée",monthField(()=>mi(p.from),v=>edit(()=>p.from=v==null?null:mk(v)),true)),
         h("div",{class:"f"},"Départ",monthField(()=>mi(p.to),v=>edit(()=>p.to=v==null?null:mk(v)),true)),
-        h("button",{class:"btn bare del",onclick:()=>{edit(()=>{doc.people.splice(doc.people.indexOf(p),1);doc.assignments=doc.assignments.filter(a=>a.personId!==p.id);},true);removed(`${nm(p)} retiré du plan`);}},"Retirer du plan")))));
+        h("button",{class:"btn bare del",onclick:()=>{edit(()=>{doc.people.splice(doc.people.indexOf(p),1);eachPlan(d=>d.assignments=d.assignments.filter(a=>a.personId!==p.id));},true);removed(`${nm(p)} retiré du plan`);}},"Retirer du plan")))));
       const at=h("td",{class:"tot"});bind(()=>at.textContent=fmt(agg(ms.map(i=>avail(p,i)))));
       rows.push(h("tr",{class:"sub"},h("th",{title:"Laisser vide pour la capacité habituelle. Saisir une autre valeur pour un congé ou une absence."},h("div",{class:"who"},h("span",{class:"n"},"Disponibilité"),btnFill(`Remplir la disponibilité de ${nm(p)}`,()=>fillRow(`Disponibilité : ${nm(p)}`,p.avail)))),
         ms.map(i=>cell(p.avail,mk(i),`Disponibilité ${nm(p)}, ${mll(i)}`,()=>fmt((inside(p,i)?p.capacity:0)*K()))),at));
@@ -663,7 +699,7 @@ function viewPeople(){
     h("tbody",null,h("tr",{class:"need"},h("th",null,"Internes"),occRow(people(p=>!ext(p))))),people(p=>!ext(p)).map(line),
     doc.companies.map(c=>{const ps=people(p=>p.companyId===c.id);return[
       h("tbody",null,h("tr",{class:"need"},h("th",null,h("div",{class:"who"},textField(()=>c.name,v=>c.name=v,{class:"in ghost","aria-label":"Nom de la société",style:"font-weight:600;margin-left:-7px"}),
-        btnDel(`Supprimer la société ${nm(c)}`,()=>{const ids=new Set(ps.map(p=>p.id));edit(()=>{doc.companies.splice(doc.companies.indexOf(c),1);doc.people=doc.people.filter(p=>!ids.has(p.id));doc.assignments=doc.assignments.filter(a=>!ids.has(a.personId));},true);removed(`Société ${nm(c)} supprimée${ids.size?`, avec ${ids.size} intervenant${ids.size>1?"s":""}`:""}`);}))),occRow(ps))),
+        btnDel(`Supprimer la société ${nm(c)}`,()=>{const ids=new Set(ps.map(p=>p.id));edit(()=>{doc.companies.splice(doc.companies.indexOf(c),1);doc.people=doc.people.filter(p=>!ids.has(p.id));eachPlan(d=>d.assignments=d.assignments.filter(a=>!ids.has(a.personId)));},true);removed(`Société ${nm(c)} supprimée${ids.size?`, avec ${ids.size} intervenant${ids.size>1?"s":""}`:""}`);}))),occRow(ps))),
       ps.map(line),
       h("tbody",{class:"add"},h("tr",null,h("th",null,h("div",{class:"who"},h("button",{class:"btn bare small",onclick:()=>addMember(c,"")},"+ Intervenant"),h("button",{class:"btn bare small",title:"Une ligne unique pour une équipe dont les noms ne sont pas connus. Sa capacité peut dépasser 1 ETP.",onclick:()=>addMember(c,`Équipe ${nm(c)}`,true)},"+ Équipe sans noms"))),h("td",{colspan:ms.length+1})))];})];
   return h("div",null,form,h("div",{class:"panel",style:"padding-top:0"},h("div",{class:"scroll",style:"border-top:0"},h("table",null,h("thead",null,h("tr",null,h("th",null,"Taux d'occupation"),thMonths(ms),h("th",{class:"tot"},"Moyenne"))),body))));
@@ -719,7 +755,7 @@ function chartData(){
     cmp:cmpOk&&v.cmp?val(i=>roles.reduce((t,{r})=>t+(v.measure==="need"?asg(r.id,mk(i)):need(r,mk(i))),0)):null,
     cmpName:v.measure==="need"?"Affecté":"Besoin"};
 }
-const chartTitle=()=>{const v=V(),a=wStart();return`${MEASURES[v.measure].t} par ${BY[v.by]}, ${ml(a)} à ${ml(a+W().length-1)}`;};
+const chartTitle=()=>{const v=V(),a=wStart();return`${MEASURES[v.measure].t} par ${BY[v.by]}${inScenario()?` (${planName(doc.active)})`:""}, ${ml(a)} à ${ml(a+W().length-1)}`;};
 const chartUnit=()=>jh()?`Jours·homme par ${V().bucket==="quarter"?"trimestre":"mois"}`:V().bucket==="quarter"?"ETP, moyenne du trimestre":"ETP";
 function niceStep(max){const r=max/5,p=10**Math.floor(Math.log10(r)),n=r/p;return(n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p;}
 const roundTop=(x,y,w,hh,r)=>{r=Math.min(r,w/2,hh);return`M${x} ${y+hh}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+hh}Z`;};
@@ -730,7 +766,7 @@ function drawChart(D,width,exp){
   const v=V(),n=D.groups.length,L=46,R=D.sub||D.capInt?112:D.cap||D.cmp?92:12,T=exp?84+20*(legend(D.series,Math.max(width,900)).rows-1):22,B=44,PH=exp?380:320;
   const minSlot=v.layout==="group"?Math.max(36,D.series.length*9+12):36;
   width=Math.max(width,L+R+n*minSlot);const H=T+PH+B,slot=(width-L-R)/n;
-  const max=Math.max(...D.total.map((t,j)=>v.layout==="stack"?t:Math.max(0,...D.series.map(x=>x.vals[j]))),...(D.cap||[0]),...(D.capInt||[0]),...(D.subY||[0]),...(D.cmp||[0]),.5);
+  const max=Math.max(D.max||0,...D.total.map((t,j)=>v.layout==="stack"?t:Math.max(0,...D.series.map(x=>x.vals[j]))),...(D.cap||[0]),...(D.capInt||[0]),...(D.subY||[0]),...(D.cmp||[0]),.5);
   const st=niceStep(max*1.04),top=Math.ceil(max*1.04/st)*st,Y=x=>T+PH-x/top*PH;
   const g=s("svg",{xmlns:SVGNS,width,height:H,viewBox:`0 0 ${width} ${H}`,"font-family":"Segoe UI, system-ui, -apple-system, sans-serif","font-size":12,role:exp?null:"group","aria-label":chartTitle()});
   const tx=(x,y,t,p)=>s("text",{x,y,fill:C["--muted"],...p},t);
@@ -767,13 +803,16 @@ function drawChart(D,width,exp){
   g.append(...badges,...g.querySelectorAll(".lab"));g.querySelectorAll(".lab").forEach(e=>e.setAttribute("pointer-events","none"));
   return g;
 }
+function placeTip(x,y){const t=$("tip");
+  t.style.display="block";const r=t.getBoundingClientRect();
+  t.style.left=Math.max(8,x+16+r.width>innerWidth-8?x-r.width-16:x+16)+"px";t.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y-r.height/2))+"px";
+}
 function tip(D,j,x,y){
   const t=$("tip"),row=(v,l,k)=>h("div",null,k||h("span",{class:"k"}),h("b",null,fmt(v)),h("span",{class:"muted"},l));
   t.replaceChildren(h("div",{style:"font-weight:650;margin-bottom:4px"},D.groups[j].long),
     ...[...D.series].reverse().filter(q=>q.vals[j]>EPS).map(q=>row(q.vals[j],q.label,h("span",{class:"k",style:`background:var(${q.color})`}))),h("hr"),row(D.total[j],`Total, ${unit()}`),
     ...(D.cmp?[row(D.cmp[j],D.cmpName)]:[]),...(D.cap?[row(D.cap[j],"Capacité")]:[]),...(D.capInt?[row(D.capInt[j],"Capacité interne")]:[]),...(D.sub?[row(D.sub[j],"Sous-traitants (personnes)",h("span",{class:"k",style:"background:var(--sub)"}))]:[]));
-  t.style.display="block";const r=t.getBoundingClientRect();
-  t.style.left=Math.max(8,x+16+r.width>innerWidth-8?x-r.width-16:x+16)+"px";t.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y-r.height/2))+"px";
+  placeTip(x,y);
 }
 const hideTip=()=>$("tip").style.display="none";
 function filterPop(name,items,key,disabled){
@@ -787,6 +826,8 @@ function filterPop(name,items,key,disabled){
 const ranges=a=>{const r=[];for(const[i,x]of a){const l=r[r.length-1];if(l&&l.b===i-1){l.b=i;l.max=Math.max(l.max,x);l.sum.push(x);}else r.push({a:i,b:i,max:x,sum:[x]});}return r;};
 const rl=r=>r.a===r.b?ml(r.a):`${Math.floor(r.a/12)===Math.floor(r.b/12)?MOIS[r.a%12]:ml(r.a)} à ${ml(r.b)}`;
 let chartDraw=null;
+function savePNG(g,name){const W=+g.getAttribute("width"),H=+g.getAttribute("height"),im=new Image();
+  im.onload=()=>{const c=h("canvas",{width:W*2,height:H*2});c.getContext("2d").drawImage(im,0,0,W*2,H*2);c.toBlob(b=>download(name,b));};im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(g));}
 function viewChart(){
   if(!doc.projects.length&&!doc.people.length)return h("div",{class:"empty"},h("h2",null,"Commencer un plan de charge"),
     h("p",{class:"muted"},"Ajouter un premier projet, ou rouvrir un fichier déjà enregistré. L'exemple montre à quoi ressemble un plan rempli."),
@@ -810,10 +851,9 @@ function viewChart(){
   const gaps=doc.projects.flatMap(p=>p.roles.flatMap(q=>ranges(months().map(i=>[i,need(q,mk(i))-asg(q.id,mk(i))]).filter(x=>x[1]>EPS)).map(r=>({p,q,r}))));
   const item=(t,d,val,f)=>h("li",null,h("button",{onclick:f},h("span",null,t,h("br"),h("span",{class:"small muted"},d)),h("span",{class:"v"},val)));
   const exportCSV=()=>{const q=x=>/^[=+\-@\t]/.test(x)?"'"+x:x,c=x=>typeof x==="number"?String(Math.round(x*1e4)/1e4).replace(".",","):`"${q(String(x)).replace(/"/g,'""')}"`;
-    const rows=[[`${MEASURES[v.measure].t} (${unit()})`,...D.groups.map(g=>g.long)],...D.full.map(x=>[x.label,...x.vals]),["Total",...D.total]];if(D.cmp)rows.push([D.cmpName,...D.cmp]);if(D.cap)rows.push(["Capacité",...D.cap]);if(D.capInt)rows.push(["Capacité interne",...D.capInt]);if(D.sub)rows.push(["Sous-traitants (personnes)",...D.sub]);
+    const rows=[[`${MEASURES[v.measure].t} (${unit()})${inScenario()?`, ${planName(doc.active)}`:""}`,...D.groups.map(g=>g.long)],...D.full.map(x=>[x.label,...x.vals]),["Total",...D.total]];if(D.cmp)rows.push([D.cmpName,...D.cmp]);if(D.cap)rows.push(["Capacité",...D.cap]);if(D.capInt)rows.push(["Capacité interne",...D.capInt]);if(D.sub)rows.push(["Sous-traitants (personnes)",...D.sub]);
     download("plan-de-charge.csv",new Blob(["﻿"+rows.map(r=>r.map(c).join(";")).join("\r\n")],{type:"text/csv"}));};
-  const exportPNG=()=>{const g=drawChart(D,1280,true),W=+g.getAttribute("width"),H=+g.getAttribute("height"),im=new Image();
-    im.onload=()=>{const c=h("canvas",{width:W*2,height:H*2});c.getContext("2d").drawImage(im,0,0,W*2,H*2);c.toBlob(b=>download("plan-de-charge.png",b));};im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(g));};
+  const exportPNG=()=>savePNG(drawChart(D,1280,true),"plan-de-charge.png");
   const tr=(l,a,c)=>h("tr",{class:c},h("th",null,l),a.map(x=>h("td",null,x>EPS?fmt(x):"")));
   return h("div",null,h("div",{class:"panel"},ctl,
       h("div",{class:"row"},h("div",null,h("h2",null,chartTitle()),h("p",{class:"small muted"},chartUnit())),h("span",{class:"sp"}),
@@ -826,6 +866,157 @@ function viewChart(){
     h("div",{class:"two"},
       h("div",{class:"panel"},h("h3",null,"Personnes en surcharge"),over.length?h("ul",{class:"list"},over.map(({p,r})=>item(nm(p)+(ext(p)?` (${soc(p)})`:""),rl(r),`+${fmt(r.max*K())} ${unit()}${r.a!==r.b?" max.":""}`,()=>{ui.tab="people";ui.open.add(p.id);render();}))):h("p",{class:"muted",style:"margin-top:8px"},"Aucune surcharge sur la fenêtre.")),
       h("div",{class:"panel"},h("h3",null,"Besoins à pourvoir"),gaps.length?h("ul",{class:"list"},gaps.map(({p,q,r})=>item(`${nm(p)}, ${nm(q)}`,rl(r),`${fmt(r.max*K())} ${unit()}${r.a!==r.b?" max.":""}`,()=>{ui.tab="projects";ui.project=p.id;render();}))):h("p",{class:"muted",style:"margin-top:8px"},"Tous les besoins de la fenêtre sont couverts."))));
+}
+
+/* ───────────── Scénarios ───────────── */
+function switchPlan(id){
+  if(id===doc.active||!planOf(id))return;
+  doc.store[doc.active]={projects:doc.projects,assignments:doc.assignments};
+  const d=doc.store[id];delete doc.store[id];doc.projects=d.projects;doc.assignments=d.assignments;doc.active=id;touchView();render();
+}
+function newScenario(){
+  let k=1;while(doc.plans.some(p=>p.name===`Scénario ${k}`))k++;
+  const i=h("input",{class:"in",autocomplete:"off",value:`Scénario ${k}`}),from=planName(doc.active);
+  dialog("Créer un scénario",[h("label",{class:"f"},"Nom du scénario",i),h("p",{class:"small muted"},`Copie des projets et des affectations de « ${from} ». L'équipe, les absences et les catégories restent communes à tous les plans.`)],"Créer le scénario",()=>{
+    const v=i.value.trim();if(!v){i.focus();return false;}
+    edit(()=>{const c=JSON.parse(JSON.stringify({projects:doc.projects,assignments:doc.assignments})),id=uid();
+      doc.store[doc.active]={projects:doc.projects,assignments:doc.assignments};doc.plans.push({id,name:v,created:today()});doc.projects=c.projects;doc.assignments=c.assignments;doc.active=id;},true);
+    if(ui.cmp)ui.cmp.b=doc.active;
+    toast(`${v} créé. Les modifications n'affectent pas les autres plans.`);});
+  i.select();
+}
+function renameScenario(){const p=planOf(doc.active),i=h("input",{class:"in",autocomplete:"off",value:p.name});
+  dialog("Renommer le scénario",h("label",{class:"f"},"Nom du scénario",i),"Renommer",()=>{const v=i.value.trim();if(!v){i.focus();return false;}edit(()=>p.name=v,true);});i.select();}
+function removeScenario(){const id=doc.active,n=planName(id),ref=doc.plans[0].id;
+  edit(()=>{const d=doc.store[ref];delete doc.store[ref];doc.projects=d.projects;doc.assignments=d.assignments;doc.active=ref;doc.plans=doc.plans.filter(p=>p.id!==id);},true);removed(`${n} supprimé`);}
+async function adoptScenario(){
+  const id=doc.active,n=planName(id),old=`Ancienne référence du ${frDate(today())}`;
+  if(!await ask(`Adopter ${n} ?`,`Il devient le plan de référence. L'actuel est conservé comme scénario, sous le nom « ${old} ».`,"Adopter"))return;
+  edit(()=>{const p=planOf(id),r=doc.plans[0];r.name=old;r.created=today();doc.plans=[p,r,...doc.plans.filter(x=>x!==p&&x!==r)];},true);
+  ui.cmp=null;removed(`${n} est maintenant le plan de référence`);
+}
+function planCtl(){
+  const f=document.activeElement?.id,e=sel(doc.plans.map(p=>[p.id,planName(p.id)]),doc.active,switchPlan,{id:"planSel","aria-label":"Plan affiché"});
+  $("planCtl").replaceChildren(e,h("button",{class:"btn",id:"planNew",onclick:newScenario},"Créer un scénario"));
+  const b=$("scBar"),on=inScenario();b.classList.toggle("on",on);b.replaceChildren();
+  if(on)b.append(h("span",null,h("b",{style:"font-weight:650"},planName(doc.active)),`, scénario du ${frDate(planOf(doc.active).created)}. Le plan de référence n'est pas modifié.`),h("span",{class:"sp"}),
+    ui.tab!=="compare"&&h("button",{class:"btn bare",onclick:()=>{ui.cmp={...(ui.cmp||cmpDefaults()),a:doc.plans[0].id,b:doc.active};ui.tab="compare";render();}},"Comparer")||"",
+    h("button",{class:"btn bare",onclick:renameScenario},"Renommer"),h("button",{class:"btn bare",onclick:adoptScenario},"Adopter"),h("button",{class:"btn bare",onclick:removeScenario},"Supprimer"));
+  if(f==="planSel"||f==="planNew")$(f).focus();
+}
+
+/* ───────────── Vue Comparer ───────────── */
+const cmpDefaults=()=>({measure:"need",by:"project",bucket:"month",detail:false});
+const sgn=v=>(v>EPS?"+":v<-EPS?"−":"")+fmt(Math.abs(v));
+const loadOf=(l,i)=>l[mk(i)]||0;
+const loadsEq=(a,b)=>[...new Set([...Object.keys(a),...Object.keys(b)])].every(k=>Math.abs((a[k]||0)-(b[k]||0))<=EPS);
+const moveLoad=(l,n,from)=>{const o={};for(const k in l){if(!(l[k]>EPS))continue;const i=mi(k);o[mk(i>=from?i+n:i)]=l[k];}return o;};
+/* Reconnaît un simple décalage entre deux jeux de charges : {n, from, all} ou null. */
+function findShift(A,B){
+  const ms=x=>x.flatMap(l=>Object.keys(l).filter(k=>l[k]>EPS).map(mi)),a=ms(A),b=ms(B);if(!a.length||!b.length)return null;
+  let d=null;for(const i of new Set([...a,...b]))if(A.some((l,j)=>Math.abs(loadOf(l,i)-loadOf(B[j],i))>EPS)&&(d==null||i<d))d=i;
+  if(d==null)return null;
+  const first=Math.min(...a);
+  for(let m=1;m<=60;m++)for(const n of[m,-m]){const from=n>0?d:d-n;if(a.some(i=>i>=from)&&A.every((l,j)=>loadsEq(moveLoad(l,n,from),B[j])))return{n,from,all:from<=first};}
+  return null;
+}
+/* Différences entre deux plans, projet par projet, sur toute la durée des projets. */
+function diffPlans(ida,idb){
+  const A=planData(ida),B=planData(idb),out=[];
+  const asOf=(d,p)=>{const m=new Map();if(!p)return m;for(const r of p.roles)for(const a of d.assignments)if(a.roleId===r.id&&Object.values(a.load).some(v=>v>EPS)){const x=m.get(a.personId)||{};x[r.id]=a.load;m.set(a.personId,x);}return m;};
+  const list=[...B.projects,...A.projects.filter(p=>!B.projects.some(q=>q.id===p.id))];
+  for(const x of list){
+    const a=A.projects.find(p=>p.id===x.id),b=B.projects.find(p=>p.id===x.id),txt=[];
+    if(!a||!b){const ls=x.roles.map(r=>r.load),ks=ls.flatMap(l=>Object.keys(l).filter(k=>l[k]>EPS).map(mi));
+      out.push({p:x,txt:[(b?"Projet ajouté":"Projet retiré")+(ks.length?`, ${rl({a:Math.min(...ks),b:Math.max(...ks)})}`:"")]});continue;}
+    if(nm(a)!==nm(b))txt.push(`Renommé, auparavant « ${nm(a)} »`);
+    if(a.categoryId!==b.categoryId){const c=i=>category(i)?nm(category(i)):"Sans catégorie";txt.push(`Catégorie : ${c(a.categoryId)}, puis ${c(b.categoryId)}`);}
+    const ids=[...new Set([...a.roles,...b.roles].map(r=>r.id))],ld=p=>ids.map(i=>p.roles.find(r=>r.id===i)?.load||{}),LA=ld(a),LB=ld(b);
+    let sh=null;
+    if(!LA.every((l,j)=>loadsEq(l,LB[j]))){
+      sh=findShift(LA,LB);
+      if(sh)txt.push(`Décalé de ${Math.abs(sh.n)} mois ${sh.n>0?"plus tard":"plus tôt"}${sh.all?"":`, à partir d${/^[ao]/.test(MOISL[sh.from%12])?"'":"e "}${ml(sh.from)}`}`);
+      else{const ks=[...LA,...LB].flatMap(l=>Object.keys(l).map(mi)),rs=[];
+        for(let i=Math.min(...ks);i<=Math.max(...ks);i++){const v=LB.reduce((t,l)=>t+loadOf(l,i),0)-LA.reduce((t,l)=>t+loadOf(l,i),0),q=rs[rs.length-1];if(Math.abs(v)<=EPS)continue;if(q&&q.b===i-1&&Math.abs(q.v-v)<=EPS)q.b=i;else rs.push({a:i,b:i,v});}
+        if(!rs.length)txt.push("Même besoin total, réparti autrement entre les rôles");
+        rs.slice(0,3).forEach(q=>txt.push(`Besoin : ${sgn(q.v*K())} ${unit()}, ${rl(q)}`));if(rs.length>3)txt.push(`et ${rs.length-3} autre${rs.length>4?"s":""} période${rs.length>4?"s":""}`);}
+    }
+    const pa=asOf(A,a),pb=asOf(B,b),same=(u,v,f)=>ids.every(i=>loadsEq(f?f(u[i]||{}):u[i]||{},v[i]||{})),ch=[];let stay=0;
+    for(const q of doc.people){const u=pa.get(q.id),v=pb.get(q.id);if(!u&&!v)continue;
+      if(!u)ch.push(`Ajout de ${nm(q)}`);else if(!v)ch.push(`Retrait de ${nm(q)}`);
+      else if(sh&&same(u,v,l=>moveLoad(l,sh.n,sh.from)))continue;
+      else if(same(u,v)){if(sh)stay++;}else ch.push(`Affectation de ${nm(q)} modifiée`);}
+    if(stay)txt.push("Personnes affectées aux mêmes mois qu'avant");
+    txt.push(...ch.slice(0,4));if(ch.length>4)txt.push(`et ${ch.length-4} autre${ch.length>5?"s":""} affectation${ch.length>5?"s":""}`);
+    if(txt.length)out.push({p:b,txt});
+  }
+  return out;
+}
+/* Indicateurs d'un plan sur la fenêtre affichée */
+const planStats=id=>withPlan(id,()=>{
+  const ms=months(),rs=doc.projects.flatMap(p=>p.roles),nd=ms.map(i=>rs.reduce((t,r)=>t+need(r,mk(i)),0)),cap=ms.map(i=>doc.people.reduce((t,q)=>t+avail(q,i),0)),pk=Math.max(0,...nd);
+  return{peak:pk*K(),at:pk>EPS?ms[nd.indexOf(pk)]:null,over:nd.filter((v,j)=>v>cap[j]+EPS).length,gap:agg(ms.map(i=>rs.reduce((t,r)=>t+Math.max(0,need(r,mk(i))-asg(r.id,mk(i))),0))),busy:doc.people.filter(q=>ms.some(i=>busy(q.id,mk(i))>avail(q,i)+EPS)).length};});
+function drawCompare(A,B,na,nb,title,width,exp){
+  const C=Object.fromEntries(["--surface","--ink","--muted","--line","--axis","--s6","--s0","--s7"].map(k=>[k,css(k)]));
+  const n=A.groups.length,L=46,R=92,T=exp?84:22,PH=exp?340:280,X=46,DT=26,DH=92,w0=Math.max(width,L+R+n*36),slot=(w0-L-R)/n,H=T+PH+X+DT+DH+8;
+  const all=[...A.total,...B.total,...(A.cap||[0]),.5],mx=Math.max(...all)*1.04,st=niceStep(mx),top=Math.ceil(mx/st)*st,Y=v=>T+PH-v/top*PH;
+  const g=s("svg",{xmlns:SVGNS,width:w0,height:H,viewBox:`0 0 ${w0} ${H}`,"font-family":"Segoe UI, system-ui, -apple-system, sans-serif","font-size":12,role:exp?null:"group","aria-label":title});
+  const tx=(x,y,t,p)=>s("text",{x,y,fill:C["--muted"],...p},t);
+  if(exp){g.append(s("rect",{width:w0,height:H,fill:C["--surface"]}),tx(16,26,title,{fill:C["--ink"],"font-size":17,"font-weight":600}),tx(16,44,unit()),
+    s("rect",{x:16,y:56,width:11,height:11,rx:3,fill:C["--s6"]}),tx(32,66,nb),s("line",{x1:50+nb.length*7,x2:68+nb.length*7,y1:62,y2:62,stroke:C["--ink"],"stroke-width":2}),tx(74+nb.length*7,66,na));}
+  for(let t=0;t<=top+1e-9;t+=st)g.append(s("line",{x1:L,x2:w0-R,y1:Y(t),y2:Y(t),stroke:C[t?"--line":"--axis"]}),tx(L-8,Y(t)+4,fmt(t),{"text-anchor":"end"}));
+  const d=B.total.map((v,j)=>v-A.total[j]),dm=Math.max(...d.map(Math.abs),EPS*2),y0=T+PH+X+DT+DH/2,ds=(DH/2-16)/dm,bw=Math.min(38,slot*.62);
+  g.append(tx(exp?16:L,T+PH+X+14,`Écart (${unit()})`),s("line",{x1:L,x2:w0-R,y1:y0,y2:y0,stroke:C["--axis"]}));
+  A.groups.forEach((gr,j)=>{const cx=L+slot*(j+.5),cur=gr.ms.includes(nowM());
+    const show=(x,y)=>tipRows(gr.long,[[B.total[j],nb,"--s6"],[A.total[j],na,"--ink"],null,[d[j],"Écart",null,1],...(A.cap?[[A.cap[j],"Capacité"]]:[])],x,y);
+    const b=s("g",exp?null:{class:"band",tabindex:0,role:"img","aria-label":`${gr.long} : ${nb} ${fmt(B.total[j])}, ${na} ${fmt(A.total[j])} ${unit()}`,onpointermove:e=>show(e.clientX,e.clientY),onpointerdown:e=>show(e.clientX,e.clientY),onpointerleave:hideTip,onblur:hideTip,onfocus:e=>{const r=e.currentTarget.getBoundingClientRect();show(r.right,r.top+60);}});
+    if(!exp)b.append(s("rect",{class:"hit",x:L+slot*j,y:T,width:slot,height:H-T-4}));
+    const hh=T+PH-Y(B.total[j]);if(hh>0)b.append(s("path",{d:roundTop(cx-bw/2,Y(B.total[j]),bw,hh,4),fill:C["--s6"]}));
+    if(Math.abs(d[j])>EPS){const q=Math.max(1,Math.abs(d[j])*ds),up=d[j]>0;b.append(s("rect",{x:cx-bw/2,y:up?y0-q:y0,width:bw,height:q,fill:C[up?"--s7":"--s0"]}),tx(cx,up?y0-q-5:y0+q+13,(up?"+":"−")+nf1.format(Math.abs(d[j])),{"text-anchor":"middle",fill:C["--ink"],"font-weight":600}));}
+    b.append(tx(cx,T+PH+17,gr.l1,{"text-anchor":"middle",fill:C[cur?"--ink":"--muted"],"font-weight":cur?700:400}));
+    if(!j||gr.year!==A.groups[j-1].year)b.append(tx(cx,T+PH+33,String(gr.year),{"text-anchor":"middle"}));
+    g.append(b);});
+  if(A.cap){g.append(s("path",{d:A.cap.map((c,j)=>`${j?"L":"M"}${L+slot*j} ${Y(c)}H${L+slot*(j+1)}`).join(""),fill:"none",stroke:C["--muted"],"stroke-width":1.5,"stroke-dasharray":"6 4","pointer-events":"none"}),tx(w0-R+6,Y(A.cap[n-1])+4,`Capacité ${nf1.format(A.cap[n-1])}`));}
+  const pt=A.total.map((c,j)=>[L+slot*(j+.5),Y(c)]),ln=pt.map((p,j)=>(j?"L":"M")+p.join(" ")).join("");
+  for(const[c,w]of[["--surface",5],["--ink",2]])g.append(s("path",{d:ln,fill:"none",stroke:C[c],"stroke-width":w,"stroke-linejoin":"round","pointer-events":"none"}));
+  g.append(...pt.map(p=>s("circle",{cx:p[0],cy:p[1],r:4,fill:C["--ink"],stroke:C["--surface"],"stroke-width":2,"pointer-events":"none"})));
+  return g;
+}
+function tipRows(head,rows,x,y){
+  const t=$("tip");t.replaceChildren(h("div",{style:"font-weight:650;margin-bottom:4px"},head),...rows.map(r=>r?h("div",null,h("span",{class:"k",style:r[2]?`background:var(${r[2]})`:null}),h("b",null,r[3]?sgn(r[0]):fmt(r[0])),h("span",{class:"muted"},r[1])):h("hr")));
+  placeTip(x,y);
+}
+function viewCompare(){
+  if(doc.plans.length<2)return h("div",{class:"empty"},h("h2",null,"Rien à comparer pour l'instant"),h("p",{class:"muted"},"Un scénario est une copie de vos projets et affectations, à modifier librement : décaler un projet, changer un besoin, réaffecter une personne. Cet onglet montre ensuite ce qui change par rapport au plan de référence."),h("div",null,h("button",{class:"btn main",onclick:newScenario},"Créer un scénario")));
+  const c=ui.cmp||(ui.cmp=cmpDefaults());
+  if(!planOf(c.a))c.a=doc.plans[0].id;if(!planOf(c.b)||c.b===c.a)c.b=doc.active!==c.a?doc.active:doc.plans.find(p=>p.id!==c.a).id;
+  if(c.by==="category"&&!doc.categories.length||(c.by==="origin"||c.by==="company")&&!doc.companies.length||!MEASURES[c.measure].by.includes(c.by))c.by="project";
+  const view={...freshView(),measure:c.measure,by:c.by,bucket:c.bucket,cmp:false,sub:false,capInt:false};
+  const inView=(id,f)=>{const o=doc.settings.view;doc.settings.view=view;try{return withPlan(id,f);}finally{doc.settings.view=o;}};
+  const A=inView(c.a,chartData),B=inView(c.b,chartData),na=planName(c.a),nb=planName(c.b);
+  A.max=B.max=Math.max(...A.total,...B.total,...(A.cap||[0]));
+  const set=(k,v)=>{c[k]=v;render();},pick=(k,o)=>sel(doc.plans.map(p=>[p.id,planName(p.id)]),c[k],v=>{if(v===c[o])c[o]=c[k];set(k,v);},{id:"k"+k,style:"max-width:260px"});
+  const ctl=h("div",{class:"ctl"},h("label",{class:"f"},"Partir de",pick("a","b")),h("label",{class:"f"},"Comparer avec",pick("b","a")),
+    h("label",{class:"f"},"Mesure",sel(Object.entries(MEASURES).map(([k,m])=>[k,m.t]),c.measure,v=>set("measure",v),{id:"kM"})),
+    h("label",{class:"f"},"Regrouper par",sel([["month","Mois"],["quarter","Trimestre"]],c.bucket,v=>set("bucket",v),{id:"kQ"})),
+    h("label",{class:"f"},"Unité",sel([["etp","ETP"],["jh","Jours·homme"]],doc.settings.unit,x=>{doc.settings.unit=x;touchView();render();},{id:"kU"})));
+  const a0=wStart(),per=`${ml(a0)} à ${ml(a0+W().length-1)}`,title=`${MEASURES[c.measure].t} : ${nb} et ${na}, ${per}`;
+  const sa=planStats(c.a),sb=planStats(c.b),u=unit(),pk=x=>x.at==null?"0":`${fmt(x.peak)} ${u}, ${ml(x.at)}`,line=(t,f)=>h("tr",null,h("th",null,t),h("td",null,f(sa)),h("td",null,f(sb)));
+  const sum=h("div",{class:"panel",style:"padding-top:0;margin-bottom:16px"},h("div",{class:"scroll",style:"border-top:0"},h("table",{class:"sum"},h("thead",null,h("tr",null,h("th",null,per),h("th",null,na),h("th",null,nb))),h("tbody",null,
+    line("Pic de besoin",pk),line("Mois où le besoin dépasse la capacité",x=>String(x.over)),line(jh()?"Reste à pourvoir":"Reste à pourvoir, en moyenne",x=>`${fmt(x.gap)} ${u}`),line("Personnes en surcharge",x=>String(x.busy))))));
+  const box=h("div",{class:"chart"}),b1=h("div",{class:"chart"}),b2=h("div",{class:"chart"});
+  chartDraw=()=>{const dr=(e,f)=>{const w=e.clientWidth;if(w&&e._w!==w){e._w=w;e.replaceChildren(f(w-2));}};
+    dr(box,w=>drawCompare(A,B,na,nb,title,w));dr(b1,w=>inView(c.a,()=>drawChart(A,w)));dr(b2,w=>inView(c.b,()=>drawChart(B,w)));};
+  const ser=new Map();for(const D of[A,B])for(const x of D.series)if(!ser.has(x.key))ser.set(x.key,x);
+  const byOk=k=>k==="category"?doc.categories.length:doc.companies.length||k!=="origin"&&k!=="company";
+  const df=diffPlans(c.a,c.b);
+  return h("div",null,sum,h("div",{class:"panel"},ctl,h("h2",null,title),h("p",{class:"small muted"},jh()?`Jours·homme par ${c.bucket==="quarter"?"trimestre":"mois"}`:c.bucket==="quarter"?"ETP, moyenne du trimestre":"ETP"),box,
+      h("div",{class:"legend"},h("span",null,h("i",{class:"sw",style:"background:var(--s6)"}),nb),h("span",null,h("i",{class:"ln"}),na),A.cap&&h("span",null,h("i",{class:"ln d"}),"Capacité, commune aux deux")),
+      h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",onclick:()=>savePNG(drawCompare(A,B,na,nb,title,1280,true),"comparaison.png")},"Exporter l'image"))),
+    h("div",{class:"panel",style:"margin-top:16px"},h("h3",null,`Ce qui change dans ${nb}`),df.length?h("ul",{class:"diff"},df.map(({p,txt})=>h("li",null,h("i",{class:"sw",style:`background:var(--s${p.color})`}),h("div",null,h("b",{style:"font-weight:600"},nm(p)),h("ul",null,txt.map(x=>h("li",{style:"display:block;border:0;padding:0"},x))))))):h("p",{class:"muted",style:"margin-top:8px"},"Les deux plans sont identiques.")),
+    h("details",{class:"panel tbl",open:c.detail,ontoggle:e=>{c.detail=e.target.open;if(chartDraw)chartDraw();}},h("summary",null,"Détail des deux plans"),
+      h("div",{style:"margin-top:12px"},h("label",{class:"f",style:"width:max-content"},"Répartir par",sel(MEASURES[c.measure].by.filter(byOk).map(k=>[k,BY[k][0].toUpperCase()+BY[k].slice(1)]),c.by,v=>set("by",v),{id:"kB"})),
+        h("h3",{style:"margin-top:16px"},na),b1,h("h3",{style:"margin-top:16px"},nb),b2,h("div",{class:"legend"},[...ser.values()].map(x=>h("span",null,h("i",{class:"sw",style:`background:var(${x.color})`}),x.label))))));
 }
 
 /* ───────────── Ruban de la fenêtre glissante ───────────── */
@@ -870,7 +1061,7 @@ function winCtl(){
 }
 
 /* ───────────── Rendu général ───────────── */
-const TABS={chart:["Plan de charge",viewChart],projects:["Projets",viewProjects],people:["Personnes",viewPeople]};
+const TABS={chart:["Plan de charge",viewChart],projects:["Projets",viewProjects],people:["Personnes",viewPeople],compare:["Comparer",viewCompare]};
 function renderView(){live=[];chartDraw=null;hideTip();
   const keep=document.activeElement?.id,sx=document.querySelector("#view .scroll")?.scrollLeft||0,same=$("view")._t===ui.tab;
   $("view").replaceChildren(TABS[ui.tab][1]());$("view")._t=ui.tab;
@@ -880,7 +1071,7 @@ function render(){
   if(document.activeElement!==$("planName"))$("planName").value=doc.name;document.title=doc.name||"Plan de charge";
   $("tabs").replaceChildren(...Object.entries(TABS).map(([k,[t]])=>h("button",{role:"tab","aria-selected":String(k===ui.tab),id:"tab-"+k,onclick:()=>{ui.tab=k;ui.pop=null;render();}},t)));
   $("roleNames").replaceChildren(...[...roleNames().values()].map(n=>h("option",{value:n})));
-  winCtl();renderView();drawRibbon();
+  planCtl();winCtl();renderView();drawRibbon();
 }
 new ResizeObserver(()=>{drawRibbon();if(chartDraw)chartDraw();}).observe($("view"));
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change",render);
@@ -910,6 +1101,9 @@ function example(){
   pr("Passerelle temps réel",1,[["Architecte",L(0,[.5,.5,.5,.3,.2,.2]),[[mar,L(0,[.5,.5,.5,.3,.2,.2])]]],["Développeur C++",L(0,[1,1,1.5,1.5,1.5,1,1]),[[ines,L(0,rep(.8,7))],[hug,L(0,[1,.2,.2,.2])]]],["Testeur",L(1,[.3,.5,.5,.5,.5,.5]),[[tom,L(1,[.3,.5,.5,.5])]]]]);
   pr("Plateforme d'essais",2,[["Chef de projet",L(3,rep(.3,9)),[[ana,L(3,rep(.3,9))]]],["Architecte",L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3]),[[mar,L(3,[.5,.5,.5,.5,.3,.3,.3,.3,.3])]]],["Développeur C++",L(4,[1,1,2,2,2,2,1.5,1]),[[hug,L(6,[1,1,1,1,1,1])],[eqb,L(5,[.5,1,1,1,1,.5])]]]]);
   pr("Maintenance",3,[["Développeur C++",L(0,rep(.5,12)),[[eqb,L(0,rep(.5,12))]]],["Testeur",L(0,rep(.2,12)),[[lea,L(2,rep(.2,10))]]]]);
+  const sc=JSON.parse(JSON.stringify({projects:d.projects,assignments:d.assignments})),q=sc.projects[0],id=uid(),mv=o=>o.load=moveLoad(o.load,2,0);
+  q.roles.forEach(mv);sc.assignments.filter(a=>q.roles.some(r=>r.id===a.roleId)).forEach(mv);
+  d.plans.push({id,name:"Refonte IHM décalée",created:today()});d.store[id]=sc;
   return d;
 }
 
